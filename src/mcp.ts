@@ -16,6 +16,7 @@ const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const INSTRUCTIONS = `Measures Blood programs, line by line.
 Before you change Blood code to make it faster or allocate less, call profile_program (or run_benchmark) to see where the cost is and to save a starting point. After the change, call it again with the same arguments: it compares the two.
 Only tell the user that something got faster if the verdict says so, and quote the measured times. If the verdict is "no clear change", say that. These tools don't check that the program is still correct: run \`blood test\` for that.
+To see what the standard library offers, run \`blood guide std\` or \`blood show NAME\` instead of searching the disk.
 The user sees each profile on the lines of their code in VS Code.`;
 
 const text = (description: string) => ({ type: 'string', description });

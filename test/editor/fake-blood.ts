@@ -62,7 +62,9 @@ switch (args[0]) {
       ok: true, summary: { wall_ms: 1024.3 }, note: null, failure: null,
       samples: { total_samples: 772, hot_lines: [
         { fn_name: 'std.compress.deflate.plan_run_long', file: 'std/compress/deflate/encode/dp.blood', line: 323, samples: 81, self_pct: 10.49 },
-        { fn_name: 'app.width', file: 'math.blood', line: lineOf('math.blood', 'p.clone()'), samples: 20, self_pct: 2.6 },
+        { fn_name: 'app.width', file: 'math.blood', line: lineOf('math.blood', 'p.clone()'), samples: 300, self_pct: 38.9 },
+        // Slower once the test has edited the file.
+        ...[lineOf('main.blood', '// edited') ? 200 : 10].map((samples) => ({ fn_name: 'app.main', file: 'main.blood', line: lineOf('main.blood', 'p.shift'), samples, self_pct: samples / 7.72 })),
       ] },
     });
     break;

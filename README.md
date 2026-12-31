@@ -4,14 +4,17 @@
 
 <p align="center"><b>See where your <a href="https://github.com/anomalyco/blood">Blood</a> code spends its time, line by line.</b><br>With completion, rename, references, tests and debugging.</p>
 
-![Clicking Profile above main runs the program, lists the slowest lines, and colors each line by its share of the time](docs/images/profile.gif)
+![Clicking Profile above main colors each line by its share of the time. After an edit, profiling again shows that the program got 14% faster, and on which lines](docs/images/profile.gif)
 
 ## Why Blood Lens
 
 - **The profile is in your code.** Click **Profile** above `main`. Each line gets its measured share of the time, and the slowest are one click away.
+- **See if your change helped.** Edit the code and profile again. The total shows how much faster or slower it got. Functions and lines that clearly changed show their time before and after, such as `458 ms → 358 ms`, and new lines show what they cost.
 - **Benchmarks remember.** You see the time per iteration, the allocations, and the change from your last run, right above the function.
 - **It works before you install anything else.** Completion for your own code, references, rename and call hierarchy are built in. The extension downloads nothing.
 - **Renames are careful.** When it isn't clear what a use refers to, the rename is tried on a temporary copy, and only goes ahead if that still compiles. We tested this by renaming all 2,464 names in a real package, one at a time. None of the renames it made broke the build. It declined 56 and said why.
+
+![After an edit, two lines of a function show in green that they got faster, one from 458 to 358 ms](docs/images/compare.png)
 
 ![The result above a benchmark: 476 ns per iteration, 1.3% less than the last run, 0 allocations](docs/images/benchmark.png)
 
@@ -37,7 +40,7 @@ It needs VS Code 1.91 or newer. Blood Lens is an independent project, not an off
 - Rename a local, function, type, field, variant or constant in every file.
 
 **Measure**
-- **Blood: Profile Program** runs your program and colors each line by how much of the time it took.
+- **Blood: Profile Program** runs your program and colors each line by how much of the time it took. After an edit, the next profile with the same arguments is compared with the one before it.
 - **Run benchmark** above a `bench_*` function shows the time per iteration, the allocations, and the change from your last run.
 
 **Test and debug**
@@ -61,6 +64,7 @@ The extension uses the `blood` you already have. Until you trust a workspace, it
 
 - Remove other Blood extensions first, such as `legacycodehq.blood`. They would answer everything twice, so Blood Lens stays off while one is installed.
 - The profiler needs a run of at least a few hundred milliseconds. A shorter one ends before it can take samples.
+- Times on a line are estimates from samples. The comparison covers your package's own files, and leaves out differences that chance could explain.
 - If a small program shows all its time on one line, the compiler may have inlined your functions into `main`. Put `@inline(never)` on the ones you want to see separately, as the program in the picture does.
 - Completion works out types from declarations and simple expressions. When it can't tell what something is, it offers nothing after the dot.
 

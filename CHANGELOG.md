@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Profiling again after an edit shows which lines and functions got faster or slower, and by how much.
+
 ## 0.3.1
 
 - New icon: a red drop with the eye and arms of [Otto](https://ottogui.app), our Git client.

@@ -73,12 +73,13 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     await command('blood.lintFile');
     const lint = await until('lint', () => vscode.languages.getDiagnostics(doc.uri).find((d) => d.source === 'blood lint'));
     assert.equal(doc.getText(lint.range), 'p.clone()');
-    const titles = (await command<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, lint.range)).map((a) => a.title);
-    assert.ok(titles.includes('Remove the unneeded clone'), titles.join());
+    // VS Code answers with nothing when another extension registers its actions during the request, so ask again.
+    const action = (title: string, range: vscode.Range) => until(title, async () =>
+      (await command<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, range)).find((a) => a.title === title));
+    await action('Remove the unneeded clone', lint.range);
     const at = doc.positionAt(doc.getText().indexOf('match side') + 1);
-    const actions = await command<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, new vscode.Range(at, at));
-    const fill = actions.find((a) => a.title === 'Add the missing match arms');
-    assert.match(fill!.edit!.entries()[0][1][0].newText, /\.Right => \$right,/);
+    const fill = await action('Add the missing match arms', new vscode.Range(at, at));
+    assert.match(fill.edit!.entries()[0][1][0].newText, /\.Right => \$right,/);
   },
   async 'offers run, debug, profile and benchmark, and shows a result'(doc) {
     const titles = async () => (await command<vscode.CodeLens[]>('vscode.executeCodeLensProvider', doc.uri, 50)).map((l) => l.command?.title ?? '');
@@ -102,6 +103,24 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     const editor = vscode.window.activeTextEditor!;
     assert.equal(editor.document.uri.fsPath, doc.uri.fsPath);
     assert.match(doc.lineAt(editor.selection.active.line).text, /p\.clone\(\)/);
+
+    // After an edit, the function that got slower comes first, and the line that moved is still found.
+    const main = await vscode.workspace.openTextDocument(path.join(root, 'main.blood'));
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(main.uri, new vscode.Position(1, 0), '// edited\n');
+    await vscode.workspace.applyEdit(edit);
+    await main.save();
+    let again = false;
+    void command('blood.profile', 'app.main', root).then(() => { again = true; });
+    await until('the second profile', async () => { await accept(); return profiles() === 2; });
+    await until('a changed function', async () => { await accept(); return again; });
+    const second = vscode.window.activeTextEditor!;
+    assert.equal(second.document.uri.fsPath, main.uri.fsPath);
+    assert.match(main.lineAt(second.selection.active.line).text, /p\.shift/);
+    const undo = new vscode.WorkspaceEdit();
+    undo.delete(main.uri, new vscode.Range(1, 0, 2, 0));
+    await vscode.workspace.applyEdit(undo);
+    await main.save();
   },
   async 'runs tests and reports the failure'() {
     await command('testing.refreshTests');

@@ -278,7 +278,7 @@
     "typecheck": "tsc --noEmit",
     "package": "bun run build && bunx @vscode/vsce package --no-dependencies",
     "test:lsp": "bun scripts/lsp-smoke.ts",
-    "test": "bun test ./test/lang.test.ts",
+    "test": "bun test ./test/lang.test.ts ./test/profile.test.ts",
     "test:editor": "bun run build && bun test/editor/run.ts"
   },
   "dependencies": {

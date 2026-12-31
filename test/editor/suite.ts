@@ -102,6 +102,24 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     const editor = vscode.window.activeTextEditor!;
     assert.equal(editor.document.uri.fsPath, doc.uri.fsPath);
     assert.match(doc.lineAt(editor.selection.active.line).text, /p\.clone\(\)/);
+
+    // After an edit, the function that got slower comes first, and the line that moved is still found.
+    const main = await vscode.workspace.openTextDocument(path.join(root, 'main.blood'));
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(main.uri, new vscode.Position(1, 0), '// edited\n');
+    await vscode.workspace.applyEdit(edit);
+    await main.save();
+    let again = false;
+    void command('blood.profile', 'app.main', root).then(() => { again = true; });
+    await until('the second profile', async () => { await accept(); return profiles() === 2; });
+    await until('a changed function', async () => { await accept(); return again; });
+    const second = vscode.window.activeTextEditor!;
+    assert.equal(second.document.uri.fsPath, main.uri.fsPath);
+    assert.match(main.lineAt(second.selection.active.line).text, /p\.shift/);
+    const undo = new vscode.WorkspaceEdit();
+    undo.delete(main.uri, new vscode.Range(1, 0, 2, 0));
+    await vscode.workspace.applyEdit(undo);
+    await main.save();
   },
   async 'runs tests and reports the failure'() {
     await command('testing.refreshTests');

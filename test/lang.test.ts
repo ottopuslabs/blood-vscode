@@ -158,6 +158,11 @@ describe('rename', () => {
     const src = 'namespace app\nenum In { ¦Flat }\nenum Out { Flat }\nfn f(i: In) -> Out {\n    match i {\n        .Flat => .Flat\n    }\n}\nfn g(i: In) -> Out {\n    match i {\n        .Flat => { .Flat }\n    }\n}\n';
     expect(rename(src, 'Even')).toBe(src.replace('¦', '').replace('In { Flat', 'In { Even').replaceAll('.Flat =>', '.Even =>'));
   });
+  test('renames a field of a variant where a pattern unpacks it', () => {
+    const src = 'namespace app\nenum Shape { Cube { half: i64 }, Ball { radius: i64, ¦rows: i64 } }\nfn f(s: Shape) -> i64 {\n    match s {\n        .Cube { half } => {\n            half\n        },\n        .Ball { radius, rows } => radius + rows,\n    }\n}\n';
+    expect(rename(src, 'lines')).toBe(src.replace('¦', '').replace('rows: i64', 'lines: i64').replace('radius, rows }', 'radius, lines: rows }'));
+    expect(rename('namespace app\nenum Shape { Ball { ¦rows: i64 } }\nfn f() -> i64 {\n    match mystery() {\n        .Ball { rows } => rows\n    }\n}\n', 'lines')).toBe('unsure: 1');
+  });
   test('sees names that are only keywords elsewhere', () => {
     const src = 'namespace app\nstruct Row { ¦side: i64 }\nfn f(rows: Vec<Row>) -> i64 {\n    let service = rows[0]\n    for layer in rows { g(layer.side) }\n    service.side\n}\n';
     expect(rename(src, 'edge')).toBe(src.replace('¦', '').replaceAll('side', 'edge'));

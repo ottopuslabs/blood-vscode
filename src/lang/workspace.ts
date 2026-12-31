@@ -353,7 +353,8 @@ export class BloodWorkspace {
       return undefined;
     }
     if (prev.text === 'return') return enclosingDecl(file.parsed, prev.start)?.returns;
-    if (prev.text === '(' || prev.text === ',') {
+    // A comma can also end the `match` arm above.
+    if (prev.text === '(' || (prev.text === ',' && matchHead(tokens, openerOf(tokens, at)) < 0)) {
       const call = this.callAt(file, prev.end, namespace);
       return call?.param?.type;
     }
@@ -521,6 +522,8 @@ export class BloodWorkspace {
           const owner = open < 0 ? undefined : this.literalOwner(file, open, enclosingDecl(file.parsed, t.start)?.namespace ?? '');
           if (owner?.decl.members.some((m) => wanted.has(m))) {
             out.push({ file, start: t.start, end: t.end, certain: true, isDeclaration: false, shorthand: true });
+          } else if (!owner && unresolved) {
+            out.push({ file, start: t.start, end: t.end, certain: false, isDeclaration: false, shorthand: true });
           }
           continue;
         }

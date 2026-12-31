@@ -170,16 +170,29 @@ function lexString(src: string, start: number, end: number, out: Token[], outer:
   return token.end;
 }
 
-const KEYWORDS = new Set((
-  'fn struct enum trait impl service layer bundle type test prop namespace pub priv mut move view linear shareable extern default dyn ' +
-  'if else match loop while for in continue return break try catch defer errdefer provide let const requires ensures needs fails where from is assert fail quote ' +
-  'true false self Self'
+// The compiler reserves only these (compiler/syntax/parse/token/kinds.blood). `layer`, `type`, `from` and the rest are
+// keywords where the grammar wants one and names everywhere else.
+const RESERVED = new Set((
+  'namespace priv fn struct enum const test requires ensures mut move let if else match loop for recur continue while return ' +
+  'break region self Self true false'
+).split(' '));
+
+const CONTEXTUAL = new Set((
+  'view assert fail try provide scope fork all race quote race_ok with_timeout dyn buf simd is as in where from needs fails catch extern ' +
+  'service layer bundle default trait impl type linear defer copy errdefer shareable pub prop'
 ).split(' '));
 
 export function isKeyword(word: string): boolean {
-  return KEYWORDS.has(word);
+  return RESERVED.has(word);
 }
 
+/** Whether `t` is a value that a `.` or a bracket at `next` can belong to: `layer.x` and `x.is(..)`, but not `x is .None`. */
+export function isOperand(t: Token, next: Token): boolean {
+  if (t.kind !== 'ident') return false;
+  return t.text === 'self' || (!RESERVED.has(t.text) && (!CONTEXTUAL.has(t.text) || t.end === next.start));
+}
+
+/** A name to rename to. Contextual keywords would work in most places, but not in all of them. */
 export function isIdentifier(word: string): boolean {
-  return /^(?:r#)?[A-Za-z_][A-Za-z0-9_]*$/.test(word) && !KEYWORDS.has(word) && word !== '_';
+  return /^(?:r#)?[A-Za-z_][A-Za-z0-9_]*$/.test(word) && !RESERVED.has(word) && !CONTEXTUAL.has(word) && word !== '_';
 }

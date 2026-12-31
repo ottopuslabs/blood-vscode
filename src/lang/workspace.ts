@@ -1,4 +1,4 @@
-import { Token, isIdentifier, isKeyword } from './lexer';
+import { Token, isIdentifier, isKeyword, isOperand } from './lexer';
 import { Decl, Param, ParsedFile, matching, parse, walk } from './parser';
 import { Binding, enclosingDecl, expressionEnd, localsAt, lookupLocal, tokenIndexAt } from './scope';
 
@@ -250,10 +250,7 @@ export class BloodWorkspace {
       return undefined;
     }
 
-    const before = tokens[i - 2];
-    const leading = !before || !(before.kind === 'ident' && !isKeyword(before.text) || before.text === 'self' || before.kind === 'string' || before.kind === 'number' ||
-      before.text === ')' || before.text === ']' || before.text === '}' || before.text === '?' || before.text === '>');
-    if (leading) {
+    if (isLeading(file, i - 1)) {
       const variants = this.named(t.text).filter(({ decl }) => decl.kind === 'variant' || decl.kind === 'const' || decl.kind === 'fn');
       const expected = this.expectedType(file, i - 1, namespace);
       const enumDecl = this.typeDecl(expected, namespace);
@@ -360,21 +357,29 @@ export class BloodWorkspace {
       const call = this.callAt(file, prev.end, namespace);
       return call?.param?.type;
     }
-    return this.matchedType(file, at, namespace);
+    // The value of an arm has the type of the whole `match`, not of what's matched.
+    if (prev.text === '=>') {
+      const head = matchHead(tokens, openerOf(tokens, at));
+      return head < 0 ? undefined : this.expectedType(file, head, namespace);
+    }
+    const matched = this.matchedType(file, at, namespace);
+    if (matched) return matched;
+    // The last value of a function, or of an arm's block.
+    const open = openerOf(tokens, at);
+    if (open < 1 || tokens[open].text !== '{' || matchHead(tokens, open) >= 0) return undefined;
+    if (tokens[open - 1].text === '=>') return this.expectedType(file, open, namespace);
+    const root = enclosingDecl(file.parsed, tokens[at].start);
+    return root?.kind === 'fn' && root.bodyStart !== undefined && tokenIndexAt(tokens, root.bodyStart) === open ? root.returns : undefined;
   }
 
   /** For a pattern in a `match` arm: the type of what's matched. */
   private matchedType(file: SourceFile, at: number, namespace: string): string | undefined {
     const { tokens } = file.parsed;
     const open = openerOf(tokens, at);
-    if (open < 1 || tokens[open].text !== '{') return undefined;
-    for (let j = open - 1; j >= 0 && tokens[j].text !== '{' && tokens[j].text !== '}'; j--) {
-      if (tokens[j].text === 'match' && tokens[j].kind === 'ident') {
-        const e = this.exprEndingAt(file, open - 1, namespace);
-        return e.first === j + 1 ? e.type : undefined;
-      }
-    }
-    return undefined;
+    const head = matchHead(tokens, open);
+    if (head < 0) return undefined;
+    const e = this.exprEndingAt(file, open - 1, namespace);
+    return e.first === head + 1 ? e.type : undefined;
   }
 
   /** The type of the postfix expression whose last token is `end`. */
@@ -406,14 +411,14 @@ export class BloodWorkspace {
         return { first: open };
       }
       if (t.text === ']') {
-        if (callee && !newLine(file, open) && (callee.kind === 'ident' && !isKeyword(callee.text) || callee.text === ')' || callee.text === ']')) {
+        if (callee && !newLine(file, open) && (isOperand(callee, tokens[open]) || callee.text === ')' || callee.text === ']')) {
           const e = this.exprEndingAt(file, open - 1, namespace, depth + 1);
           const range = tokens.slice(open + 1, end).some((x) => x.text === '..' || x.text === '..=');
           return { type: range ? e.type : baseType(e.type) === 'Map' ? typeArgs(e.type)[1] : elementType(e.type), first: e.first };
         }
         return { first: open };
       }
-      if (callee?.kind === 'ident' && !isKeyword(callee.text) && callee.end <= tokens[open].start && !newLine(file, open)) {
+      if (callee && isOperand(callee, tokens[calleeEnd + 1]) && callee.end <= tokens[open].start && !newLine(file, open)) {
         const start = this.exprEndingAt(file, calleeEnd, namespace, depth + 1).first;
         const target = this.targetOf(file, calleeEnd);
         if (target?.kind === 'decls' && target.certain) {
@@ -444,10 +449,7 @@ export class BloodWorkspace {
       if (found?.decl.kind === 'const') return { type: this.absolute(found.decl.type, found), first: end };
       return { path: t.text, first: end };
     }
-    const before = tokens[end - 2];
-    if (!before || before.text === '..' || (before.kind === 'punct' && !/^[)\]}?>]$/.test(before.text)) || (isKeyword(before.text) && before.text !== 'self')) {
-      return { first: end - 1 };
-    }
+    if (isLeading(file, end - 1)) return { first: end - 1 };
     const receiver = this.exprEndingAt(file, end - 2, namespace, depth + 1);
     if (receiver.path) {
       const path = `${receiver.path}.${t.text}`;
@@ -484,7 +486,8 @@ export class BloodWorkspace {
     return b.kind === 'for' ? elementType(e.type) : e.type;
   }
 
-  references(target: Target): Reference[] {
+  /** With `unresolved`, uses that could be of this name but can't be resolved are in the result too, as uncertain. */
+  references(target: Target, unresolved = false): Reference[] {
     const out: Reference[] = [];
     if (target.kind === 'local') {
       const { file, binding } = target;
@@ -521,6 +524,10 @@ export class BloodWorkspace {
           }
           continue;
         }
+        if (!got && unresolved && this.couldBeMember(file, i, target)) {
+          out.push({ file, start: t.start, end: t.end, certain: false, isDeclaration: false, shorthand: false });
+          continue;
+        }
         if (got?.kind !== 'decls' || !got.decls.some(({ decl }) => wanted.has(decl))) continue;
         out.push({
           file, start: t.start, end: t.end, certain: got.certain, shorthand: false,
@@ -529,6 +536,18 @@ export class BloodWorkspace {
       }
     }
     return out;
+  }
+
+  /** Whether the unresolved name at `i` is written like a use of a member: `x.name` or `name: value`. */
+  private couldBeMember(file: SourceFile, i: number, target: Target & { kind: 'decls' }): boolean {
+    const { tokens } = file.parsed;
+    const { decl } = target.decls[0];
+    if (tokens[i - 1]?.text === '.') {
+      if (isLeading(file, i - 1)) return true;
+      const { path } = this.exprEndingAt(file, i - 2, enclosingDecl(file.parsed, tokens[i].start)?.namespace ?? '');
+      return !path?.startsWith('std.');
+    }
+    return decl.kind === 'field' && tokens[i + 1]?.text === ':';
   }
 
   /**
@@ -571,7 +590,7 @@ export class BloodWorkspace {
     } else if (this.localClash(target, to)) {
       return `\`${to}\` is already used in this function.`;
     }
-    const all = this.references(target);
+    const all = this.references(target, true);
     const refs = all.filter((r) => r.certain);
     const isLocal = target.kind === 'local';
     const edits = refs.map((r) => ({
@@ -604,7 +623,7 @@ export class BloodWorkspace {
     const dot = tokens[i];
     if (dot?.text === '.' && dot.kind === 'punct') {
       const prev = tokens[i - 1];
-      const receiverLike = prev && (prev.kind === 'string' || prev.kind === 'ident' && (!isKeyword(prev.text) || prev.text === 'self') || /^[)\]}?]$/.test(prev.text)) &&
+      const receiverLike = prev && (prev.kind === 'string' || isOperand(prev, dot) || /^[)\]}?]$/.test(prev.text)) &&
         !(newLine(file, i) && prev.text === '}');
       if (!receiverLike) return this.completeVariant(file, i, namespace);
       const e = this.exprEndingAt(file, i - 1, namespace);
@@ -862,6 +881,27 @@ function declaredAt(decl: Decl | undefined, offset: number): Decl | undefined {
     }
   }
   return undefined;
+}
+
+/** The `match` whose arms open at `open`, or -1. */
+function matchHead(tokens: Token[], open: number): number {
+  if (open < 1 || tokens[open].text !== '{') return -1;
+  for (let j = open - 1; j >= 0 && tokens[j].text !== '{' && tokens[j].text !== '}'; j--) {
+    if (tokens[j].text === 'match' && tokens[j].kind === 'ident') return j;
+  }
+  return -1;
+}
+
+/** Whether the `.` at `dot` starts an expression or a pattern, like `.None`, instead of reading a member of what's before it. */
+function isLeading(file: SourceFile, dot: number): boolean {
+  const { tokens } = file.parsed;
+  const before = tokens[dot - 1];
+  if (!before) return true;
+  // Only variants and constants are capitalized, and nobody splits `Type.Name` over two lines. So this is the next `match` arm:
+  //   .Left => 0
+  //   .Center => 1
+  if (/^(?:r#)?[A-Z]/.test(tokens[dot + 1]?.text ?? '') && (newLine(file, dot) || before.text === '}' || before.kind === 'number')) return true;
+  return !(isOperand(before, tokens[dot]) || before.kind === 'string' || before.kind === 'number' || (before.kind === 'punct' && /^[)\]}?>]$/.test(before.text)));
 }
 
 function newLine(file: SourceFile, i: number): boolean {

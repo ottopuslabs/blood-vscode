@@ -148,6 +148,23 @@ describe('rename', () => {
     const other = open('namespace app\nimpl gone.Draw for A { fn ¦draw(a: A) {} }');
     expect(other.ws.rename(other.ws.targetAt(other.file, other.at)!, 'paint')).toContain("isn't in this workspace");
   });
+  test('reaches every arm of a match, whatever the arm above ends with', () => {
+    const arms = (b: string) => `namespace app\nenum Side { Left, ${b}, Right { by: i64 } }\nfn f(s: Side) -> i64 {\n    match s {\n        .Left => 0\n        .${b} => { 1 }\n        .Right { by } => by\n    }\n}\n`;
+    expect(rename(arms('Mid').replace('Mid', '¦Mid'), 'Middle')).toBe(arms('Middle'));
+    const right = 'namespace app\nenum Side { Left, ¦Right }\nfn f(s: Side) -> i64 {\n    match s {\n        .Left => {}\n        .Right => g(1)\n    }\n}\nfn h() -> Side {\n    for i in 0..2 {}\n    .Right\n}\n';
+    expect(rename(right, 'East')).toBe(right.replace('¦', '').replaceAll('Right', 'East'));
+  });
+  test('the value of an arm is not of the type that is matched', () => {
+    const src = 'namespace app\nenum In { ¦Flat }\nenum Out { Flat }\nfn f(i: In) -> Out {\n    match i {\n        .Flat => .Flat\n    }\n}\nfn g(i: In) -> Out {\n    match i {\n        .Flat => { .Flat }\n    }\n}\n';
+    expect(rename(src, 'Even')).toBe(src.replace('¦', '').replace('In { Flat', 'In { Even').replaceAll('.Flat =>', '.Even =>'));
+  });
+  test('sees names that are only keywords elsewhere', () => {
+    const src = 'namespace app\nstruct Row { ¦side: i64 }\nfn f(rows: Vec<Row>) -> i64 {\n    let service = rows[0]\n    for layer in rows { g(layer.side) }\n    service.side\n}\n';
+    expect(rename(src, 'edge')).toBe(src.replace('¦', '').replaceAll('side', 'edge'));
+  });
+  test('counts a use it cannot resolve as unclear', () => {
+    expect(rename('namespace app\nenum Side { ¦Left }\nfn f() { mystery().Left }\n', 'West')).toBe('unsure: 1');
+  });
   test('a method call that may come from a trait is not missed', () => {
     expect(rename('trait Draw { fn ¦draw(a: Self) }\nstruct A {}\nimpl Draw for A { fn draw(a: A) {} }\nfn f(a: A) { a.draw() }', 'paint')).toStartWith('unsure');
   });

@@ -144,8 +144,10 @@ function collect(file: ParsedFile, root: Decl): Binding[] {
 
   for (let i = tokenIndexAt(tokens, root.bodyStart); i < last; i++) {
     const t = tokens[i];
+    // `x.is(..)` and `x.loop(..)` are members.
+    if (t.kind === 'ident' && tokens[i - 1]?.text === '.') continue;
     if (t.kind === 'ident' && t.text === 'let') {
-      const from = tokens[i + 1]?.text === 'assert' ? i + 2 : i + 1;
+      const from = tokens[i + 1]?.text === 'assert' && !/^[=:]$/.test(tokens[i + 2]?.text ?? '') ? i + 2 : i + 1;
       let to = from;
       while (to < last && tokens[to].text !== '=' && tokens[to].text !== ':' && !(to > from && breaks(source, tokens, to))) {
         to = tokens[to].kind === 'punct' && OPENERS.has(tokens[to].text) ? matching(tokens, to, last) + 1 : to + 1;

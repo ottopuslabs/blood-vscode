@@ -3,7 +3,7 @@
 src/**
 scripts/**
 test/**
-esbuild.mjs
+esbuild.ts
 tsconfig.json
 package-lock.json
 bun.lock

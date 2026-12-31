@@ -259,18 +259,19 @@
     }
   },
   "scripts": {
-    "build": "node esbuild.mjs",
-    "watch": "node esbuild.mjs --watch",
+    "build": "bun esbuild.ts",
+    "watch": "bun esbuild.ts --watch",
     "typecheck": "tsc --noEmit",
     "package": "bun run build && bunx @vscode/vsce package --no-dependencies",
-    "test:lsp": "node scripts/lsp-smoke.mjs",
+    "test:lsp": "bun scripts/lsp-smoke.ts",
     "test": "bun test ./test/lang.test.ts",
-    "test:editor": "bun run build && node test/editor/run.mjs"
+    "test:editor": "bun run build && bun test/editor/run.ts"
   },
   "dependencies": {
     "vscode-languageclient": "^12.0.0"
   },
   "devDependencies": {
+    "@types/bun": "^1.5.0",
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.91.0",
     "esbuild": "^0.25.0",

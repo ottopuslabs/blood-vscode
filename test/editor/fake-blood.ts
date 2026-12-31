@@ -1,15 +1,21 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Stands in for `blood` in the editor tests. Its answers copy the shape of what Blood 0.0.28 printed for pulse.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+interface Message {
+  id?: number;
+  method?: string;
+  params?: any;
+}
+
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.FAKE_BLOOD_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\n');
-const print = (value, code = 0) => {
+fs.appendFileSync(process.env.FAKE_BLOOD_LOG!, JSON.stringify({ args, cwd: process.cwd() }) + '\n');
+const print = (value: unknown, code = 0) => {
   process.stdout.write(JSON.stringify(value) + '\n');
   process.exitCode = code;
 };
-const lineOf = (file, needle) => fs.readFileSync(path.join(process.cwd(), file), 'utf8').split('\n').findIndex((l) => l.includes(needle)) + 1;
+const lineOf = (file: string, needle: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8').split('\n').findIndex((l) => l.includes(needle)) + 1;
 
 switch (args[0]) {
   case '--version':
@@ -40,7 +46,7 @@ switch (args[0]) {
     break;
   }
   case 'lint': {
-    const source = fs.readFileSync(path.join(process.cwd(), args.at(-1)));
+    const source = fs.readFileSync(path.join(process.cwd(), args.at(-1)!));
     const at = source.indexOf('p.clone()');
     print({
       schema_version: 1, count: 1, errors: 0, warnings: 0, advice: 1,
@@ -62,8 +68,8 @@ switch (args[0]) {
 }
 
 function serve() {
-  let buffer = Buffer.alloc(0);
-  const send = (message) => {
+  let buffer: Buffer = Buffer.alloc(0);
+  const send = (message: object) => {
     const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...message }));
     process.stdout.write(`Content-Length: ${body.length}\r\n\r\n`);
     process.stdout.write(body);
@@ -74,9 +80,9 @@ function serve() {
     for (;;) {
       const head = buffer.indexOf('\r\n\r\n');
       if (head < 0) return;
-      const length = Number(/Content-Length: (\d+)/i.exec(buffer.subarray(0, head).toString())[1]);
+      const length = Number(/Content-Length: (\d+)/i.exec(buffer.subarray(0, head).toString())![1]);
       if (buffer.length < head + 4 + length) return;
-      const m = JSON.parse(buffer.subarray(head + 4, head + 4 + length).toString());
+      const m: Message = JSON.parse(buffer.subarray(head + 4, head + 4 + length).toString());
       buffer = buffer.subarray(head + 4 + length);
       if (m.method === 'initialize') {
         send({ id: m.id, result: { capabilities: { textDocumentSync: 1, hoverProvider: true, definitionProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true, foldingRangeProvider: true } } });

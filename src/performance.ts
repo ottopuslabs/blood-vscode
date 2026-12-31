@@ -1,27 +1,16 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { History } from './history';
 import { qualified } from './lang/workspace';
 import { LanguageIndex, isLibraryPath } from './languageIndex';
-import { Change, Comparison, HotLine, Run, comparable, compare, sameSources, toRun } from './profileCompare';
+import {
+  Allocs, BenchReport, LineView, ProfileRecord, ProfileReport, ProfileView, ago, allocsFromTo, counted, duration, fromTo, ownSources, percentChange,
+  profileCommand, readBench, readProfile, realPath, view as viewOf,
+} from './measure';
+import { Change } from './profileCompare';
 import { Positions, SELECTOR } from './providers';
 import { packageRoot, reportError, runBloodJson } from './toolchain';
-
-interface ProfileReport {
-  ok: boolean;
-  message?: string;
-  error?: string;
-  note?: string | null;
-  failure?: { reason: string; verdict?: string } | null;
-  summary?: { wall_ms: number; heap_allocs?: number | null; heap_bytes?: number | null } | null;
-  samples?: { total_samples: number; hot_lines: HotLine[] } | null;
-}
-interface BenchReport {
-  ok: boolean;
-  message?: string;
-  error?: string;
-  benchmarks?: { name: string; stats: { median_ns_per_iter: number; p95_ns_per_iter: number; allocs_per_iter: number } }[];
-}
 
 const STEPS = [1, 5, 15, 30];
 
@@ -29,56 +18,9 @@ export function splitArgs(text: string): string[] {
   return [...text.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map((m) => m[1]?.replace(/\\(.)/g, '$1') ?? m[2] ?? m[3]);
 }
 
-export function duration(ns: number): string {
-  for (const [unit, size] of [['s', 1e9], ['ms', 1e6], ['µs', 1e3]] as const) if (ns >= size) return `${three(ns / size)} ${unit}`;
-  return ns ? `${three(ns)} ns` : '0';
-}
-
-/** Three digits, but never as an exponent: 999.8 would become `1.00e+3`. */
-function three(n: number): string {
-  return n >= 999.5 ? n.toFixed(0) : n.toPrecision(3);
-}
-
-/** Such as `430 ms → 166 ms`. */
-function fromTo({ before, after }: Change): string {
-  if (before === undefined) return `new, ${duration(after * 1e6)}`;
-  return `${duration(before * 1e6)} → ${duration(after * 1e6)}`;
-}
-
-function percentChange(before: number, after: number): string {
-  const by = (after / before - 1) * 100;
-  return `${by >= 0 ? '+' : ''}${by.toFixed(Math.abs(by) < 10 ? 1 : 0)}%`;
-}
-
-/** Blood reports real paths, and the editor may have opened the file through a link. */
-function realPath(file: string): string {
-  try {
-    return fs.realpathSync.native(file);
-  } catch {
-    return file;
-  }
-}
-
-/** Percentages by file and line. Rows for one line, such as inlined copies, are added up. */
-export function heatByLine(lines: HotLine[], root: string): Map<string, Map<number, { percent: number; names: Set<string> }>> {
-  const out = new Map<string, Map<number, { percent: number; names: Set<string> }>>();
-  for (const l of lines) {
-    if (!l.line || !l.file) continue;
-    const file = path.resolve(root, l.file);
-    const byLine = out.get(file) ?? new Map<number, { percent: number; names: Set<string> }>();
-    const entry = byLine.get(l.line) ?? { percent: 0, names: new Set<string>() };
-    entry.percent += l.self_pct;
-    entry.names.add(l.fn_name);
-    byLine.set(l.line, entry);
-    out.set(file, byLine);
-  }
-  return out;
-}
-
-export function registerPerformance(context: vscode.ExtensionContext, index: LanguageIndex): vscode.Disposable {
+export function registerPerformance(context: vscode.ExtensionContext, index: LanguageIndex, history: History): vscode.Disposable {
   const positions = new Positions();
   const lensesChanged = new vscode.EventEmitter<void>();
-  const results = new Map<string, { median: number; previous?: number; allocs: number }>();
   const decorations = STEPS.map((_, i) => vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
     backgroundColor: `rgba(224, 49, 49, ${[0.06, 0.13, 0.22, 0.34][i]})`,
@@ -86,48 +28,119 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     overviewRulerLane: vscode.OverviewRulerLane.Right,
     after: { margin: '0 0 0 3em', color: new vscode.ThemeColor('editorCodeLens.foreground') },
   }));
-  // A line that got so much faster that it isn't hot any more.
-  const cooled = vscode.window.createTextEditorDecorationType({ after: { margin: '0 0 0 3em' } });
+  // A line that allocates, or got so much faster that it isn't hot any more.
+  const plain = vscode.window.createTextEditorDecorationType({ after: { margin: '0 0 0 3em', color: new vscode.ThemeColor('editorCodeLens.foreground') } });
   const FASTER = new vscode.ThemeColor('charts.green'), SLOWER = new vscode.ThemeColor('charts.red');
-  const colorOf = ({ before, after }: Change) => before === undefined ? undefined : after < before ? FASTER : SLOWER;
-  let heat = new Map<string, Map<number, { percent: number; names: Set<string> }>>();
-  let comparison: Comparison | undefined;
-  /** By program and arguments: the last run, and the last one of different code. */
-  const runs = new Map<string, { last: Run; before?: Run }>();
+  let shown: ProfileView | undefined;
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   status.command = 'blood.clearProfile';
   status.tooltip = 'Clear the Blood profile';
 
+  const colorOf = ({ time, allocs, allocsBefore }: LineView) => {
+    if (time) return time.before === undefined ? undefined : time.after < time.before ? FASTER : SLOWER;
+    if (!allocsBefore || !allocs) return undefined;
+    return (allocs.bytes - allocsBefore.bytes || allocs.count - allocsBefore.count) < 0 ? FASTER : SLOWER;
+  };
+  const memory = ({ allocs, allocsBefore }: { allocs?: Allocs; allocsBefore?: Allocs }) => allocs && (allocsBefore ? allocsFromTo(allocsBefore, allocs) : counted(allocs));
+
   const paint = (editor: vscode.TextEditor) => {
     const groups: vscode.DecorationOptions[][] = STEPS.map(() => []);
-    const cold: vscode.DecorationOptions[] = [];
+    const rest: vscode.DecorationOptions[] = [];
     const file = realPath(editor.document.uri.fsPath);
-    const lines = heat.get(file);
-    const changes = comparison?.lines.get(file);
-    for (const [line, { percent, names }] of lines ?? []) {
-      const step = STEPS.filter((s) => percent >= s).length - 1;
-      if (step < 0 || line > editor.document.lineCount) continue;
-      const change = changes?.get(line);
-      const color = change && colorOf(change);
-      groups[step].push({
+    const source = shown?.record.sources[file];
+    // Line numbers only fit the code that ran. Undoing an edit brings them back.
+    const fits = source === undefined || source === editor.document.getText();
+    for (const [line, l] of (fits && shown?.lines.get(file)) || []) {
+      const step = STEPS.filter((s) => l.percent >= s).length - 1;
+      if (line > editor.document.lineCount) continue;
+      const time = l.time && (step >= 0 || l.time.before !== undefined) ? fromTo(l.time) : undefined;
+      const parts = [step >= 0 ? `${l.percent.toFixed(1)}%` : undefined, time, memory(l)].filter((p) => p !== undefined);
+      if (!parts.length) continue;
+      const color = colorOf(l);
+      const hover = [
+        l.names.size ? `${l.percent.toFixed(1)}% of the time was spent on this line, in ${[...l.names].map((n) => `\`${n}\``).join(', ')}` : undefined,
+        time && `Since your last change: ${time}`,
+        l.allocs && `In one run, this line made ${counted(l.allocs)}${l.allocsBefore ? `. Before: ${counted(l.allocsBefore)}` : ''}`,
+      ].filter((p) => p).join('\n\n');
+      (step >= 0 ? groups[step] : rest).push({
         range: editor.document.lineAt(line - 1).range,
-        hoverMessage: `${percent.toFixed(1)}% of the time was spent on this line, in ${[...names].map((n) => `\`${n}\``).join(', ')}${change ? `\n\nSince your last change: ${fromTo(change)}` : ''}`,
-        renderOptions: { after: { contentText: `${percent.toFixed(1)}%${change ? ` · ${fromTo(change)}` : ''}`, ...color && { color } } },
+        hoverMessage: hover,
+        renderOptions: { after: { contentText: parts.join(' · '), ...color && { color } } },
       });
     }
-    for (const [line, change] of changes ?? []) {
-      if (change.before === undefined || (lines?.get(line)?.percent ?? 0) >= STEPS[0] || line > editor.document.lineCount) continue;
-      cold.push({ range: editor.document.lineAt(line - 1).range, renderOptions: { after: { contentText: fromTo(change), color: colorOf(change) } } });
-    }
-    editor.setDecorations(cooled, cold);
+    editor.setDecorations(plain, rest);
     decorations.forEach((d, i) => editor.setDecorations(d, groups[i]));
   };
   const paintAll = () => vscode.window.visibleTextEditors.forEach(paint);
   const clear = () => {
-    heat = new Map();
-    comparison = undefined;
+    shown = undefined;
     status.hide();
     paintAll();
+  };
+
+  const totalChange = ({ record, before }: ProfileView) => before?.wallMs && record.wallMs ? ` (${percentChange(before.wallMs, record.wallMs)})` : '';
+  const show = (view: ProfileView) => {
+    shown = view;
+    const { record, before } = view;
+    status.text = `$(flame) ${record.wallMs ? duration(record.wallMs * 1e6) : 'Profile'}${totalChange(view)}${record.heap ? ` · ${counted(record.heap)}` : ''}`;
+    status.tooltip = `${[record.entry, ...record.args].join(' ')}, profiled ${ago(record.at)}${record.by === 'agent' ? ' by an agent' : ''}${before ? `, compared with ${ago(before.at)}` : ''}. Click to clear.`;
+    status.show();
+    paintAll();
+  };
+
+  /** The lines and functions of a profile, to jump to. */
+  const listLines = async (view: ProfileView) => {
+    const { record, before } = view;
+    const root = record.root, title = totalChange(view);
+    interface Pick extends vscode.QuickPickItem { file: string; line: number }
+    const all = [...view.lines].flatMap(([file, lines]) => [...lines].map(([line, l]) => ({ file, line, l })));
+    const place = (file: string, line: number) => `${path.relative(root, file)}:${line}`;
+    // Your own lines come first: those are the ones you can change.
+    const isOwn = (file: string) => record.sources[file] !== undefined && !isLibraryPath(vscode.Uri.file(file).path);
+    const group = (label: string, list: Pick[]): Pick[] => list.length ? [{ label, kind: vscode.QuickPickItemKind.Separator, file: '', line: 0 }, ...list] : [];
+    const byTime = (own: boolean) => all.filter((x) => x.l.names.size && isOwn(x.file) === own).sort((a, b) => b.l.percent - a.l.percent);
+    const timeGroup = (label: string, rows: typeof all) => group(`${label}: ${rows.reduce((sum, x) => sum + x.l.percent, 0).toFixed(0)}% of the time`, rows.slice(0, 50)
+      .map(({ file, line, l }) => ({ label: `${l.percent.toFixed(1)}%`, description: place(file, line), detail: [...l.names].join(', '), file, line })));
+    const arrow = (down: boolean) => `$(arrow-${down ? 'down' : 'up'})`;
+    const functions = view.functions.slice(0, 10).map(({ name, change }: { name: string; change: Change }): Pick => {
+      const hottest = byTime(true).concat(byTime(false)).find((x) => x.l.names.has(name));
+      return { label: `${arrow(change.after < change.before!)} ${fromTo(change)}`, description: name, file: hottest?.file ?? '', line: hottest?.line ?? 0 };
+    });
+    const bytes = (a?: Allocs) => a?.bytes ?? 0;
+    const allocsChanged = all.filter((x) => x.l.allocsBefore).sort((a, b) => Math.abs(bytes(b.l.allocs) - bytes(b.l.allocsBefore)) - Math.abs(bytes(a.l.allocs) - bytes(a.l.allocsBefore))).slice(0, 10)
+      .map(({ file, line, l }): Pick => ({ label: `${arrow(colorOf({ ...l, time: undefined }) === FASTER)} ${memory(l)}`, description: place(file, line), file, line }));
+    const allocating = all.filter((x) => x.l.allocs?.count).sort((a, b) => bytes(b.l.allocs) - bytes(a.l.allocs)).slice(0, 50)
+      .map(({ file, line, l }): Pick => ({ label: counted(l.allocs!), description: place(file, line), file, line }));
+    const libraries = view.library.filter((l) => l.allocs.count).slice(0, 20).map(({ name, allocs }): Pick => {
+      const to = name ? declaration(name, root) : undefined;
+      return { label: counted(allocs), description: name ? `called from ${name}` : 'Blood couldn\'t tell who called', file: to?.file ?? '', line: to?.line ?? 0 };
+    });
+    const go = await vscode.window.showQuickPick([
+      ...group(before ? `Since the code from ${ago(before.at)}` : '', [...functions, ...allocsChanged]),
+      ...timeGroup('This package', byTime(true)),
+      ...group('Allocations in this package', allocating),
+      ...group('Allocations in libraries', libraries),
+      ...timeGroup('Dependencies and standard library', byTime(false)),
+    ], {
+      title: `Where the time and memory went${title}`, matchOnDescription: true, matchOnDetail: true,
+      placeHolder: view.disturbed ? 'One of the two runs was disturbed, so their times by line aren\'t compared. Profile again to retry.' : undefined,
+    });
+    if (!go?.file) return;
+    if (!fs.existsSync(go.file)) {
+      void vscode.window.showInformationMessage(`${go.description} is part of the standard library, so there is no file to open here.`);
+      return;
+    }
+    await vscode.window.showTextDocument(vscode.Uri.file(go.file), { selection: new vscode.Range(go.line - 1, 0, go.line - 1, 0) });
+  };
+
+  const declaration = (name: string, root: string) => {
+    for (const f of index.workspace.files.values()) {
+      if (f.library || !f.id.startsWith('file:')) continue;
+      const d = f.parsed.decls.find((x) => x.kind === 'fn' && qualified(x) === name);
+      const file = d && realPath(vscode.Uri.parse(f.id).fsPath);
+      if (d && file && !path.relative(root, file).startsWith('..')) return { file, line: f.parsed.source.slice(0, d.nameStart).split('\n').length };
+    }
+    return undefined;
   };
 
   const profile = async (entry?: string, root?: string) => {
@@ -151,72 +164,47 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     if (args === undefined) return;
     await context.workspaceState.update(remember, args);
     await vscode.workspace.saveAll(false);
-    await index.sync();
+    const about = { root: realPath(root), entry, args: splitArgs(args), by: 'you' as const, sources: ownSources(realPath(root)) };
     const cwd = root;
-    const sources = new Map([...index.workspace.files.values()].filter((f) => !f.library && f.id.startsWith('file:'))
-      .map((f) => [realPath(vscode.Uri.parse(f.id).fsPath), f.parsed.source]));
     const report = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Profiling ${entry}`, cancellable: true },
-      (_, token) => runBloodJson<ProfileReport>(['profile', entry!, '--lines', '--limit', '1000', '--no-checksum', '--json', '--', ...splitArgs(args)], cwd, token));
-    // Blood 0.0.28 answers `sample_failed` when the program ends before the sampler gets hold of it.
-    const tooShort = report.failure?.verdict === 'sample_failed';
-    if (!report.ok && !tooShort) throw new Error(report.failure?.reason ?? report.message ?? report.error ?? 'Blood could not profile this program.');
-    if (!report.samples?.hot_lines.length) {
+      (_, token) => runBloodJson<ProfileReport>(profileCommand(about.entry, about.args), cwd, token));
+    let record: ProfileRecord;
+    try {
+      record = readProfile(report, about);
+    } catch (error) {
       clear();
-      void vscode.window.showWarningMessage(report.note ? `No samples: ${report.note}` : 'The program finished too quickly to measure. Give it arguments that keep it busy for about a second.');
-      return;
+      throw error;
     }
-    heat = heatByLine(report.samples.hot_lines, realPath(cwd));
-    const ms = report.summary?.wall_ms;
-    comparison = undefined;
-    let total = '', placeHolder: string | undefined;
-    if (ms) {
-      const run = toRun(report.samples.hot_lines, report.samples.total_samples, ms, sources, (f) => path.resolve(realPath(cwd), f));
-      const key = JSON.stringify([root, entry, splitArgs(args)]);
-      const known = runs.get(key);
-      // Profiling the same code again shouldn't lose what it was compared with.
-      const before = known && (sameSources(known.last.sources, sources) ? known.before : known.last);
-      runs.set(key, { last: run, before });
-      if (before) {
-        if (comparable(before, run)) comparison = compare(before, run);
-        else placeHolder = 'One of the two runs was disturbed, so their lines aren\'t compared. Profile again to retry.';
-        total = ` (${percentChange(before.wallMs, ms)})`;
-      }
-    }
-    // A file edited while the program ran has other line numbers by now.
-    for (const d of vscode.workspace.textDocuments) {
-      const file = realPath(d.uri.fsPath);
-      if (d.languageId !== 'blood' || (sources.get(file) ?? d.getText()) === d.getText()) continue;
-      heat.delete(file);
-      comparison?.lines.delete(file);
-    }
-    status.text = `$(flame) ${ms === undefined ? 'Profile' : duration(ms * 1e6)}${total}${report.summary?.heap_allocs == null ? '' : ` · ${report.summary.heap_allocs} allocations`}`;
-    status.show();
-    paintAll();
-    interface Pick extends vscode.QuickPickItem { file: string; line: number; percent: number }
-    const rows: Pick[] = [...heat].flatMap(([file, lines]) => [...lines].map(([line, h]) => ({
-      label: `${h.percent.toFixed(1)}%`, description: `${path.relative(realPath(cwd), file)}:${line}`, detail: [...h.names].join(', '), file, line, percent: h.percent,
-    }))).sort((a, b) => b.percent - a.percent);
-    // Your own lines come first: those are the ones you can change.
-    const isOwn = (p: Pick) => !path.relative(realPath(cwd), p.file).startsWith('..') && !isLibraryPath(vscode.Uri.file(p.file).path) && fs.existsSync(p.file);
-    const group = (label: string, list: Pick[]): Pick[] => list.length
-      ? [{ label: `${label}: ${list.reduce((sum, p) => sum + p.percent, 0).toFixed(0)}%`, kind: vscode.QuickPickItemKind.Separator, file: '', line: 0, percent: 0 }, ...list.slice(0, 50)] : [];
-    const functions = comparison?.functions.slice(0, 10).map(({ name, change }): Pick => {
-      const hottest = rows.find((r) => heat.get(r.file)?.get(r.line)?.names.has(name));
+    history.add(record);
+    const view = viewOf(record, history.before(record));
+    show(view);
+    await listLines(view);
+  };
+
+  const roots = () => [...new Set([...index.workspace.files.values()].filter((f) => !f.library && /^file:.*\/(?:package|workspace)\.blood$/.test(f.id))
+    .map((f) => realPath(path.dirname(vscode.Uri.parse(f.id).fsPath))))];
+
+  const showHistory = async () => {
+    await index.sync();
+    const items = roots().flatMap((root) => history.profiles(root)).sort((a, b) => b.at - a.at).map((record) => {
+      const before = history.before(record);
       return {
-        label: `$(${change.after < change.before! ? 'arrow-down' : 'arrow-up'}) ${fromTo(change)}`, description: name,
-        file: hottest?.file ?? '', line: hottest?.line ?? 0, percent: 0,
+        label: `$(flame) ${duration(record.wallMs * 1e6)}${before ? ` (${percentChange(before.wallMs, record.wallMs)})` : ''}`,
+        description: `${[record.entry, ...record.args].join(' ')} · ${ago(record.at)}${record.by === 'agent' ? ' · by an agent' : ''}`,
+        detail: record.heap && counted(record.heap), record, before,
       };
-    }) ?? [];
-    const changed: Pick[] = functions.length
-      ? [{ label: 'Since your last change', kind: vscode.QuickPickItemKind.Separator, file: '', line: 0, percent: 0 }, ...functions] : [];
-    const go = await vscode.window.showQuickPick([...changed, ...group('This package', rows.filter(isOwn)), ...group('Dependencies and standard library', rows.filter((p) => !isOwn(p)))], { title: `Where the time went${total}`, placeHolder, matchOnDescription: true, matchOnDetail: true });
-    if (go && !go.file) return;
-    if (go && !fs.existsSync(go.file)) {
-      void vscode.window.showInformationMessage(`${go.description} is part of the standard library, so there is no file to open here.`);
+    });
+    if (!items.length) {
+      void vscode.window.showInformationMessage('Nothing has been profiled yet. Click Profile above `main` to start.');
       return;
     }
-    if (go) await vscode.window.showTextDocument(vscode.Uri.file(go.file), { selection: new vscode.Range(go.line - 1, 0, go.line - 1, 0) });
+    const pick = await vscode.window.showQuickPick(items, { title: 'Profile history', placeHolder: 'Pick an earlier profile to compare the latest one with', matchOnDescription: true });
+    if (!pick) return;
+    const latest = history.latest(pick.record);
+    const view = latest.at === pick.record.at ? viewOf(latest, pick.before) : viewOf(latest, pick.record);
+    show(view);
+    await listLines(view);
   };
 
   const bench = async (name: string, root: string) => {
@@ -224,27 +212,54 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     const report = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `Running ${name}` },
       () => runBloodJson<BenchReport>(['bench', '--json', name], root));
-    if (!report.ok || !report.benchmarks) throw new Error(report.message ?? report.error ?? 'The benchmark did not run.');
-    for (const b of report.benchmarks) {
-      results.set(`${root}#${b.name}`, { median: b.stats.median_ns_per_iter, previous: results.get(`${root}#${b.name}`)?.median, allocs: b.stats.allocs_per_iter });
-    }
+    for (const record of readBench(report, realPath(root), 'you')) history.add(record);
     lensesChanged.fire();
   };
+
+  const benchHistory = async (name: string, root: string) => {
+    const runs = history.benches(realPath(root), name);
+    await vscode.window.showQuickPick(runs.map((r, i) => ({
+      label: `$(dashboard) ${duration(r.medianNs)}${runs[i + 1] ? ` (${percentChange(runs[i + 1].medianNs, r.medianNs)})` : ''}`,
+      description: `${Number(r.allocs.toFixed(2))} allocations · ${ago(r.at)}${r.by === 'agent' ? ' · by an agent' : ''}`,
+    })), { title: `${name}, per iteration` });
+  };
+
+  /** An agent measured something in another process: show it on the lines, and say so once. */
+  let telling = false;
+  const arrived = async (uri: vscode.Uri) => {
+    const record = history.read(path.basename(uri.fsPath));
+    if (record?.by !== 'agent') return;
+    await index.sync();
+    if (!roots().includes(record.root)) return;
+    if (record.kind === 'bench') {
+      lensesChanged.fire();
+      return;
+    }
+    show(viewOf(record, history.before(record)));
+    if (telling) return;
+    telling = true;
+    const { before } = shown!;
+    const choice = await vscode.window.showInformationMessage(
+      `An agent profiled ${record.entry}: ${before ? `${duration(before.wallMs * 1e6)} → ` : ''}${duration(record.wallMs * 1e6)}${totalChange(shown!)}.`, 'Show Lines');
+    telling = false;
+    if (choice && shown) await listLines(shown);
+  };
+  fs.mkdirSync(history.folder, { recursive: true });
+  const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(history.folder), '*.json.gz'), false, true, true);
 
   const guard = <A extends unknown[]>(what: string, f: (...args: A) => Promise<void>) => (...args: A) => f(...args).catch((e) => reportError(what, e));
 
   return vscode.Disposable.from(
-    lensesChanged, status, cooled, ...decorations,
+    lensesChanged, status, plain, watcher, ...decorations,
+    watcher.onDidCreate((uri) => void arrived(uri).catch((e) => reportError('Blood profile', e))),
     vscode.commands.registerCommand('blood.profile', guard('Blood profile', profile)),
     vscode.commands.registerCommand('blood.clearProfile', clear),
+    vscode.commands.registerCommand('blood.profileHistory', guard('Blood profile', showHistory)),
     vscode.commands.registerCommand('blood.runBenchmark', guard('Blood benchmark', bench)),
+    vscode.commands.registerCommand('blood.benchmarkHistory', guard('Blood benchmark', benchHistory)),
     vscode.window.onDidChangeVisibleTextEditors(paintAll),
-    // Line numbers stop matching once the file changes.
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (!e.contentChanges.length) return;
-      const file = realPath(e.document.uri.fsPath);
-      const hadHeat = heat.delete(file), hadChanges = comparison?.lines.delete(file);
-      if (hadHeat || hadChanges) paintAll();
+      if (shown && e.contentChanges.length && e.document.languageId === 'blood') paintAll();
     }),
     vscode.languages.registerCodeLensProvider(SELECTOR, {
       onDidChangeCodeLenses: lensesChanged.event,
@@ -263,13 +278,13 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
               new vscode.CodeLens(range, { title: '$(debug-alt) Debug', command: 'blood.debug', arguments: [name, root] }),
               new vscode.CodeLens(range, { title: '$(flame) Profile', command: 'blood.profile', arguments: [name, root] }));
           } else if (/^bench_/.test(d.simple) && !d.isPrivate && /\bBencher\b/.test(d.params?.[0]?.type ?? '')) {
-            const last = results.get(`${root}#${name}`);
+            const [last, previous] = history.benches(realPath(root), name);
             out.push(new vscode.CodeLens(range, { title: '$(dashboard) Run benchmark', command: 'blood.runBenchmark', arguments: [name, root] }));
             if (last) {
-              const change = last.previous ? (last.median / last.previous - 1) * 100 : undefined;
-              const compared = change === undefined ? '' : ` (${change >= 0 ? '+' : ''}${change.toFixed(1)}% from the last run)`;
+              const compared = previous ? ` (${percentChange(previous.medianNs, last.medianNs)} from the last run)` : '';
               out.push(new vscode.CodeLens(range, {
-                title: `${duration(last.median)} per iteration${compared} · ${Number(last.allocs.toFixed(2))} allocations`, command: '',
+                title: `${duration(last.medianNs)} per iteration${compared} · ${Number(last.allocs.toFixed(2))} allocations`,
+                tooltip: 'Show earlier results', command: 'blood.benchmarkHistory', arguments: [name, root],
               }));
             }
           }

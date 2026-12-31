@@ -65,7 +65,7 @@ const results = path.join(temp, 'results.json');
 const suite = path.join(temp, 'suite.js');
 await build({ entryPoints: [path.join(here, 'suite.ts')], outfile: suite, bundle: true, external: ['vscode'], format: 'cjs', platform: 'node', target: 'node20', logLevel: 'error' });
 
-const env: NodeJS.ProcessEnv = { ...process.env, BLOOD_PATH: fake, PATH: `${temp}${path.delimiter}${process.env.PATH}`, FAKE_BLOOD_LOG: log, BLOOD_TEST_WORKSPACE: workspace, BLOOD_TEST_RESULTS: results };
+const env: NodeJS.ProcessEnv = { ...process.env, BLOOD_PATH: fake, PATH: `${temp}${path.delimiter}${process.env.PATH}`, FAKE_BLOOD_LOG: log, BLOOD_TEST_WORKSPACE: workspace, BLOOD_TEST_RESULTS: results, BLOOD_TEST_DATA: path.join(temp, 'data') };
 delete env.ELECTRON_RUN_AS_NODE;
 const run = spawnSync(code, [
   workspace, `--extensionDevelopmentPath=${path.resolve(here, '../..')}`, `--extensionTestsPath=${suite}`,

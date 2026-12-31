@@ -1,16 +1,18 @@
+import * as fs from 'node:fs';
 import { type BuildOptions, build, context } from 'esbuild';
 
 const watch = process.argv.includes('--watch');
 
 const options: BuildOptions = {
-  entryPoints: ['src/extension.ts'],
+  entryPoints: ['src/extension.ts', 'src/mcp.ts'],
   bundle: true,
-  outfile: 'dist/extension.js',
+  outdir: 'dist',
   external: ['vscode'],
   format: 'cjs',
   platform: 'node',
   target: 'node20',
   sourcemap: watch ? 'inline' : false,
+  define: { VERSION: JSON.stringify(JSON.parse(fs.readFileSync('package.json', 'utf8')).version) },
   logLevel: 'info',
 };
 

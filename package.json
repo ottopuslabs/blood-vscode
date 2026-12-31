@@ -1,8 +1,8 @@
 {
   "name": "blood-lens",
   "displayName": "Blood Lens",
-  "description": "See where your Blood code spends its time, line by line. With completion, rename, references, tests and debugging.",
-  "version": "0.4.0",
+  "description": "See where your Blood code spends its time and memory, line by line, and let your coding agent measure too. With completion, rename, tests and debugging.",
+  "version": "0.5.0",
   "publisher": "ottopuslabs",
   "license": "MIT",
   "pricing": "Free",
@@ -39,7 +39,9 @@
     "debugger",
     "language-server",
     "test explorer",
-    "rename"
+    "rename",
+    "mcp",
+    "allocations"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -102,8 +104,18 @@
         "category": "Blood"
       },
       {
+        "command": "blood.profileHistory",
+        "title": "Profile History",
+        "category": "Blood"
+      },
+      {
         "command": "blood.clearProfile",
         "title": "Clear Profile",
+        "category": "Blood"
+      },
+      {
+        "command": "blood.connectAgent",
+        "title": "Connect a Coding Agent",
         "category": "Blood"
       },
       {
@@ -270,7 +282,13 @@
       "[blood]": {
         "editor.semanticHighlighting.enabled": true
       }
-    }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "blood-lens",
+        "label": "Blood Lens"
+      }
+    ]
   },
   "scripts": {
     "build": "bun esbuild.ts",
@@ -278,7 +296,7 @@
     "typecheck": "tsc --noEmit",
     "package": "bun run build && bunx @vscode/vsce package --no-dependencies",
     "test:lsp": "bun scripts/lsp-smoke.ts",
-    "test": "bun test ./test/lang.test.ts ./test/profile.test.ts",
+    "test": "bun test ./test/lang.test.ts ./test/profile.test.ts ./test/measure.test.ts ./test/mcp.test.ts",
     "test:editor": "bun run build && bun test/editor/run.ts"
   },
   "dependencies": {

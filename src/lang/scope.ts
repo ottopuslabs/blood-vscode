@@ -107,7 +107,9 @@ export function expressionEnd(file: ParsedFile, at: number, limit: number): numb
 
 function breaks(source: string, tokens: Token[], i: number): boolean {
   if (!source.slice(tokens[i - 1].end, tokens[i].start).includes('\n')) return false;
-  return !CONTINUES.test(tokens[i].text) && !(tokens[i - 1].kind === 'punct' && CONTINUES.test(tokens[i - 1].text) && tokens[i - 1].text !== '?');
+  // `.trim()` goes on with the line above; `.Some(x)` is a value of its own.
+  const continues = CONTINUES.test(tokens[i].text) && !(tokens[i].text === '.' && /^(?:r#)?[A-Z]/.test(tokens[i + 1]?.text ?? ''));
+  return !continues && !(tokens[i - 1].kind === 'punct' && CONTINUES.test(tokens[i - 1].text) && tokens[i - 1].text !== '?');
 }
 
 function collect(file: ParsedFile, root: Decl): Binding[] {

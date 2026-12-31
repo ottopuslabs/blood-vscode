@@ -167,6 +167,10 @@ describe('rename', () => {
     const src = 'namespace app\nfn f(k: Kind, ¦by: i64) -> i64 {\n    match k {\n        .A => { g(by) }\n        .B => { by + 1 }\n        .C { n } => g(by, n)\n        .D => { assert by == 1 }\n    }\n}\n';
     expect(rename(src, 'step')).toBe(src.replace('¦', '').replaceAll('by', 'step'));
   });
+  test('a local used in the variant on the next line', () => {
+    const src = 'namespace app\nfn f(m: Map<str, u64>) -> Option<u64> {\n    let ¦at = m.lookup("a") ?? fail err("no")\n    .Some(at)\n}\nfn g(s: str) -> str {\n    let at = s\n        .trim()\n    at\n}\n';
+    expect(rename(src, 'spot')).toBe(src.replace('¦', '').replace('let at = m', 'let spot = m').replace('.Some(at)', '.Some(spot)'));
+  });
   test('a payload used in an arm above another', () => {
     const src = 'namespace app\nfn f(k: Kind) -> i64 {\n    match k {\n        .A { ¦half } => g(half, 0, half)\n        .B { half } => g(half)\n    }\n}\n';
     expect(rename(src, 'part')).toBe(src.replace('¦', '').replace('.A { half } => g(half, 0, half)', '.A { half: part } => g(part, 0, part)'));

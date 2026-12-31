@@ -5,10 +5,19 @@
   "version": "0.3.0",
   "publisher": "ottopuslabs",
   "license": "MIT",
+  "pricing": "Free",
   "icon": "icons/icon.png",
+  "galleryBanner": {
+    "color": "#1c1013",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/ottopuslabs/blood-vscode.git"
+  },
+  "homepage": "https://github.com/ottopuslabs/blood-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/ottopuslabs/blood-vscode/issues"
   },
   "engines": {
     "vscode": "^1.91.0"
@@ -23,9 +32,14 @@
   "keywords": [
     "blood",
     "blood-lang",
-    "language-server",
+    "blood language",
     "profiler",
-    "testing"
+    "performance",
+    "benchmark",
+    "debugger",
+    "language-server",
+    "test explorer",
+    "rename"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [

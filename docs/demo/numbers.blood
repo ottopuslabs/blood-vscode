@@ -11,25 +11,44 @@ pub fn parity(n: u64) -> Parity {
     if n % 2 == 0 { .Even } else { .Odd }
 }
 
-/// Mark every number below `limit` that has a divisor.
-pub fn sieve(limit: u64) -> Vec<bool> {
+@inline(never)
+fn unmarked(limit: u64) -> Vec<bool> {
     let composite: Vec<bool> = []
     for _ in 0..limit { composite.push(false) }
+    composite
+}
+
+@inline(never)
+fn cross_off(mut composite: Vec<bool>, n: u64) {
+    let multiple = n * n
+    while multiple < composite.len() {
+        composite[multiple] = true
+        multiple += n
+    }
+}
+
+/// Mark every number below `limit` that has a divisor.
+pub fn sieve(limit: u64) -> Vec<bool> {
+    let composite = unmarked(limit)
     let n = 2u64
     while n * n < limit {
-        if !composite[n] {
-            let multiple = n * n
-            while multiple < limit {
-                composite[multiple] = true
-                multiple += n
-            }
-        }
+        if !composite[n] { cross_off(mut composite, n) }
         n += 1
     }
     composite
 }
 
+@inline(never)
+pub fn count_primes(composite: Vec<bool>) -> u64 {
+    let count = 0u64
+    for n in 2..composite.len() {
+        if !composite[n] { count += 1 }
+    }
+    count
+}
+
 /// The number of Collatz steps from `start` down to 1.
+@inline(never)
 pub fn collatz(start: u64) -> u64 {
     let n = start
     let steps = 0u64
@@ -43,11 +62,11 @@ pub fn collatz(start: u64) -> u64 {
     steps
 }
 
-/// The prime below `limit` with the longest Collatz chain.
-pub fn longest_chain(limit: u64) -> Longest {
-    let composite = sieve(limit)
+/// The prime with the longest Collatz chain.
+@inline(never)
+pub fn longest_chain(composite: Vec<bool>) -> Longest {
     let best = Longest {}
-    for n in 2..limit {
+    for n in 2..composite.len() {
         if composite[n] { continue }
         let steps = collatz(n)
         if steps > best.steps { best = Longest { start: n, steps: steps } }
@@ -57,8 +76,14 @@ pub fn longest_chain(limit: u64) -> Longest {
 
 pub fn main() fails { std.sys.IoError } {
     provide { std.sys.Host } {
-        let best = longest_chain(20000000)
-        std.sys.Stdio.write_out("${best.start} takes ${best.steps} steps\n")?
+        let limit = 5000000u64
+        while limit <= 40000000 {
+            let composite = sieve(limit)
+            let primes = count_primes(composite)
+            let best = longest_chain(composite)
+            std.sys.Stdio.write_out("${primes} primes, ${best.start} takes ${best.steps} steps\n")?
+            limit *= 2
+        }
     }
 }
 

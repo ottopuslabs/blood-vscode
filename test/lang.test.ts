@@ -180,6 +180,10 @@ describe('rename', () => {
     expect(rename(src, 'start')).toBe(src.replace('¦', '').replace('(seed', '(start').replace(': seed }', ': start }'));
     expect(rename(src.replace('¦', '').replace('fn noise', 'fn ¦noise'), 'hiss')).toBe(src.replace('¦', '').replace('fn noise', 'fn hiss').replace('{ noise(1)', '{ hiss(1)'));
   });
+  test('the value of an if branch has the type of the whole expression', () => {
+    const src = 'namespace app\nenum Parity { ¦Even, Odd }\nenum Other { Even }\nfn f(n: u64) -> Parity {\n    if n % 2 == 0 { .Even } else if n == 7 { .Even } else { .Odd }\n}\nfn g(n: u64) {\n    let p: Parity = if n == 1 { .Odd } else { .Even }\n}\n';
+    expect(rename(src, 'Pair')).toBe(src.replace('¦', '').replace('Parity { Even', 'Parity { Pair').replaceAll('.Even', '.Pair'));
+  });
   test('sees names that are only keywords elsewhere', () => {
     const src = 'namespace app\nstruct Row { ¦side: i64 }\nfn f(rows: Vec<Row>) -> i64 {\n    let service = rows[0]\n    for layer in rows { g(layer.side) }\n    service.side\n}\n';
     expect(rename(src, 'edge')).toBe(src.replace('¦', '').replaceAll('side', 'edge'));

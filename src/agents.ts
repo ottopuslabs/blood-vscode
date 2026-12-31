@@ -44,7 +44,7 @@ export function registerAgents(context: vscode.ExtensionContext, history: Histor
 
   const connect = async () => {
     const pick = await vscode.window.showQuickPick([
-      { label: 'Claude Code', description: 'puts the command in a terminal, for you to run', id: 'claude' },
+      { label: 'Claude Code', description: 'adds Blood Lens to your Claude Code settings', id: 'claude' },
       { label: 'Another agent', description: 'copies the settings most agents accept', id: 'json' },
     ], { title: 'Let a coding agent profile and benchmark your Blood code' });
     if (!pick) return;
@@ -55,7 +55,8 @@ export function registerAgents(context: vscode.ExtensionContext, history: Histor
       const terminal = vscode.window.createTerminal('Connect Claude Code');
       terminal.show();
       await ready(terminal);
-      terminal.sendText(['claude mcp add --scope user blood-lens', ...Object.entries(env).map(([k, v]) => `-e ${quote(`${k}=${v}`)}`), '--', ...[command, ...args].map(quote)].join(' '), false);
+      terminal.sendText(['claude mcp add --scope user blood-lens', ...Object.entries(env).map(([k, v]) => `-e ${quote(`${k}=${v}`)}`), '--', ...[command, ...args].map(quote)].join(' '));
+      void vscode.window.showInformationMessage('When the terminal says "Added", start a new Claude Code session. Sessions that are already open don\'t see Blood Lens.');
       return;
     }
     await vscode.env.clipboard.writeText(JSON.stringify({ mcpServers: { 'blood-lens': { command, args, env } } }, null, 2));

@@ -1,3 +1,5 @@
+<img src="icons/icon.png" width="96" alt="">
+
 # Blood Lens
 
 **See where your [Blood](https://github.com/anomalyco/blood) code spends its time, line by line.** With completion, rename, references, tests and debugging.

@@ -4,6 +4,7 @@ import { enclosingDecl } from './lang/scope';
 import { isKeyword } from './lang/lexer';
 import { Completion, Located, Reference, SourceFile, Target, qualified } from './lang/workspace';
 import { LanguageIndex, isRealFile } from './languageIndex';
+import { compiles } from './tryEdits';
 
 export const SELECTOR: vscode.DocumentSelector = [{ scheme: 'file', language: 'blood' }, { scheme: 'untitled', language: 'blood' }];
 
@@ -149,11 +150,15 @@ export function registerProviders(index: LanguageIndex, serverRuns: () => boolea
         const token = file.parsed.tokens[at];
         return { range: range({ file, start: token.start, end: token.end }), placeholder: token.text };
       },
-      async provideRenameEdits(document, position, newName) {
+      async provideRenameEdits(document, position, newName, token) {
         const target = await targetAt(document, position);
         if (!target) throw new Error('There is no name to rename here.');
-        const edits = ws.rename(target, newName);
-        if (typeof edits === 'string') throw new Error(edits);
+        const renamed = ws.rename(target, newName);
+        if (typeof renamed === 'string') throw new Error(renamed);
+        const { edits, unsure } = renamed;
+        if (unsure && !await compiles(document.uri, index, edits, token)) {
+          throw new Error(`${unsure} other use${unsure === 1 ? '' : 's'} of this name could mean something else, so nothing was renamed.`);
+        }
         const edit = new vscode.WorkspaceEdit();
         for (const e of edits) edit.replace(vscode.Uri.parse(e.file.id), range(e), e.text);
         return edit;

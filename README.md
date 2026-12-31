@@ -13,7 +13,7 @@ It needs VS Code 1.91 or newer. Completion and navigation work on their own. Err
 
 **Find your way around**
 - Go to definition, type definition and implementations. Find all references. See callers and callees with **Show Call Hierarchy**.
-- Rename a local, function, type, field, variant or constant in every file. If a use could mean something else, the rename stops and says so instead of guessing.
+- Rename a local, function, type, field, variant or constant in every file. When it isn't clear what a use refers to, the extension tries the rename on a temporary copy, and only goes ahead if that still compiles.
 
 **Measure**
 - **Blood: Profile Program** runs your program and colors each line by how much of the time it took.

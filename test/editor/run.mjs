@@ -36,6 +36,9 @@ pub fn width(side: Side, p: Point, name: str) -> f32 {
     }
 }
 
+struct Other { y: f32 }
+fn unclear() -> f32 { mystery().y }
+
 pub fn bench_sum(mut b: std.perf.Bencher) -> u64 { 0 }
 
 test "moves" {

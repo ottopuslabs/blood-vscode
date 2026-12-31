@@ -37,6 +37,12 @@ export interface Edit {
   text: string;
 }
 
+export interface Rename {
+  edits: Edit[];
+  /** How many uses of the same name were left alone because what they mean isn't clear. The compiler can tell. */
+  unsure: number;
+}
+
 export interface Completion {
   label: string;
   kind: Decl['kind'] | 'local' | 'keyword' | 'namespace';
@@ -271,7 +277,11 @@ export class BloodWorkspace {
         const preferred = found.filter(({ decl }) => (decl.kind === 'field') !== call);
         return { kind: 'decls', decls: preferred.length ? preferred : found, certain: true };
       }
-      if (this.typeDecl(receiver.type, namespace) || /^(?:str|bool|\[\]|[uif]\d+)$/.test(baseType(receiver.type))) return undefined;
+      if (this.typeDecl(receiver.type, namespace) || /^(?:str|bool|\[\]|[uif]\d+)$/.test(baseType(receiver.type))) {
+        // It may come from a trait the type implements.
+        const operations = this.named(t.text).filter(({ decl }) => decl.kind === 'operation');
+        return operations.length ? { kind: 'decls', decls: operations, certain: false } : undefined;
+      }
     }
     const guesses = this.named(t.text).filter(({ file: f, decl }) => !f.library &&
       (decl.kind === 'field' || decl.kind === 'operation' || (decl.kind === 'fn' && decl.owner && decl.params?.length)));
@@ -345,6 +355,7 @@ export class BloodWorkspace {
       if (tokens[j].text === ':') return source.slice(tokens[j].end, tokens[at - 2].end).trim();
       return undefined;
     }
+    if (prev.text === 'return') return enclosingDecl(file.parsed, prev.start)?.returns;
     if (prev.text === '(' || prev.text === ',') {
       const call = this.callAt(file, prev.end, namespace);
       return call?.param?.type;
@@ -520,11 +531,39 @@ export class BloodWorkspace {
     return out;
   }
 
+  /**
+   * An operation of a service or trait, with the same operation in every layer or `impl` of it. They share one name.
+   * Returns a reason when part of the family can't be changed.
+   */
+  private family(target: Located): Located[] | string {
+    const container = target.file.parsed.decls.find((d) => d.members.includes(target.decl));
+    if (!container || target.decl.kind !== 'operation') return [target];
+    const contractOf = (d: Decl) => {
+      const name = d.kind === 'layer' ? d.type : d.kind === 'impl' ? d.name : undefined;
+      return name === undefined ? undefined : this.resolvePath(baseType(name), d.namespace).find(({ decl }) => decl.kind === 'service' || decl.kind === 'trait');
+    };
+    const implementer = container.kind === 'layer' || container.kind === 'impl';
+    const contract = implementer ? contractOf(container)?.decl : container;
+    if (!contract) return `What \`${container.name}\` implements isn't in this workspace.`;
+    const out: Located[] = [];
+    for (const file of this.files.values()) {
+      for (const decl of file.parsed.decls) {
+        if (decl !== contract && contractOf(decl)?.decl !== contract) continue;
+        for (const m of decl.members) if (m.kind === 'operation' && plain(m.simple) === plain(target.decl.simple)) out.push({ file, decl: m });
+      }
+    }
+    // A layer's own helper has no counterpart in the service.
+    return contract.members.some((m) => plain(m.simple) === plain(target.decl.simple)) ? out : [target];
+  }
+
   /** The edits that rename `target`, or why it can't be renamed. */
-  rename(target: Target, to: string): Edit[] | string {
+  rename(target: Target, to: string): Rename | string {
     if (!isIdentifier(to)) return `\`${to}\` isn't a name Blood accepts.`;
     if (target.kind === 'decls') {
       if (!target.certain) return 'Several declarations have this name, and nothing here says which one is meant. Rename it from its declaration.';
+      const family = this.family(target.decls[0]);
+      if (typeof family === 'string') return family;
+      if (family.length > 1) target = { ...target, decls: family };
       if (target.decls.some(({ file }) => file.library)) return 'This is declared in a dependency or the standard library.';
       const { decl } = target.decls[0];
       const clash = this.named(to).some(({ file, decl: d }) => !file.library && qualified(d) === qualified(decl).slice(0, -decl.simple.length) + to);
@@ -532,14 +571,14 @@ export class BloodWorkspace {
     } else if (this.localClash(target, to)) {
       return `\`${to}\` is already used in this function.`;
     }
-    const refs = this.references(target);
-    const unsure = refs.filter((r) => !r.certain);
-    if (unsure.length) return `${unsure.length} other use${unsure.length === 1 ? '' : 's'} of this name could mean something else, so nothing was renamed.`;
+    const all = this.references(target);
+    const refs = all.filter((r) => r.certain);
     const isLocal = target.kind === 'local';
-    return refs.map((r) => ({
+    const edits = refs.map((r) => ({
       file: r.file, start: r.start, end: r.end,
       text: !r.shorthand ? to : isLocal ? `${r.file.parsed.source.slice(r.start, r.end)}: ${to}` : `${to}: ${r.file.parsed.source.slice(r.start, r.end)}`,
     }));
+    return { edits, unsure: all.length - refs.length };
   }
 
   private localClash(target: Target & { kind: 'local' }, to: string): boolean {

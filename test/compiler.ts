@@ -45,11 +45,11 @@ const first = run('check', '--json');
 report('the package compiles', first.ok === true, first.message ?? first.diagnostics?.[0] ?? '');
 reload();
 
-const std = run('map', '--sig', '--docs', '--all', '--json', 'std.*');
+const std = run('map', '--all', '--json', 'std.*');
 report('standard library signatures', Array.isArray(std) && std.length > 500, Array.isArray(std) ? `${std.length} declarations` : JSON.stringify(std).slice(0, 300));
 if (Array.isArray(std)) {
-  const file = ws.set('std', std.filter((d) => d.sig).map((d) => d.sig.replace(/\s*\n\s*/g, ' ')).join('\n'), true);
-  report('  of which parsed', file.parsed.decls.length > std.length * 0.9, `${file.parsed.decls.length}`);
+  const file = ws.set('std', std.filter((d) => d.sig && d.kind !== 'test' && d.kind !== 'impl' && !d.sig.startsWith('priv')).map((d) => d.sig.replace(/\s*\n\s*/g, ' ')).join('\n'), true);
+  report('  of which parsed', file.parsed.decls.length > 5000, `${file.parsed.decls.length}`);
   for (const [type, method] of [['str', 'trim'], ['Vec<u64>', 'len'], ['Option<u64>', 'is_some']]) {
     report(`  ${type} has .${method}()`, ws.members(type, 'x').some((m) => m.decl.simple === method));
   }
@@ -93,15 +93,17 @@ for (const list of kinds.values()) {
 }
 let renamed = 0;
 let refused = 0;
+let settled = 0;
 for (const { what, target } of picked) {
   const old = target.kind === 'local' ? target.binding.name : target.decls[0].decl.simple;
   const to = /^[A-Z]/.test(old) ? (/^[A-Z0-9_]+$/.test(old) ? `${old}_ZZ` : `${old}Zz`) : `${old.replace(/^r#/, '')}_zz`;
-  const edits = ws.rename(target, to);
-  if (typeof edits === 'string') {
+  const result = ws.rename(target, to);
+  if (typeof result === 'string') {
     refused++;
-    console.log(`     refused ${what}: ${edits}`);
+    console.log(`     refused ${what}: ${result}`);
     continue;
   }
+  const { edits, unsure } = result;
   const byFile = new Map<string, Edit[]>();
   for (const e of edits) byFile.set(e.file.id, [...byFile.get(e.file.id) ?? [], e]);
   for (const [id, list] of byFile) {
@@ -110,11 +112,18 @@ for (const { what, target } of picked) {
     fs.writeFileSync(path.join(root, id), text);
   }
   const check = run('check', '--json');
-  renamed++;
-  if (check.ok !== true) report(`rename ${what} to ${to}`, false, (check.diagnostics?.[0] ?? check.message ?? '').slice(0, 300));
+  // The extension asks the compiler too when it isn't sure, and refuses when the answer is no.
+  if (unsure && check.ok !== true) {
+    refused++;
+    console.log(`     refused ${what}: ${unsure} unclear uses`);
+  } else {
+    renamed++;
+    if (unsure) settled++;
+  }
+  if (!unsure && check.ok !== true) report(`rename ${what} to ${to}`, false, (check.diagnostics?.[0] ?? check.message ?? '').slice(0, 300));
   for (const [id, list] of byFile) fs.writeFileSync(path.join(root, id), list[0].file.parsed.source);
 }
-console.log(`${renamed} renames checked, ${refused} refused.`);
+console.log(`${renamed} renames compile (${settled} only the compiler could confirm), ${refused} refused.`);
 console.log(failed ? `${failed} failed` : 'All passed.');
 fs.rmSync(temp, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

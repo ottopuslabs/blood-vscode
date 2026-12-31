@@ -21,6 +21,11 @@ switch (args[0]) {
       { name: 'std.Vec.len', kind: 'fn', file: 'std/vec.blood', sig: 'pub fn std.Vec.len<T: ?Discard>(v: std.Vec<T>) -> u64' },
     ]);
     break;
+  case 'check': {
+    const ok = !fs.readFileSync(path.join(process.cwd(), 'math.blood'), 'utf8').includes('broken_name');
+    print({ ok, diagnostics: [] }, ok ? 0 : 1);
+    break;
+  }
   case 'test': {
     const names = args.slice(1).filter((a) => !a.startsWith('--'));
     print({

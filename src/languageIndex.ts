@@ -93,10 +93,10 @@ export class LanguageIndex implements vscode.Disposable {
       const cached = path.join(this.storage.fsPath, `std-${crypto.createHash('sha256').update(version).digest('hex').slice(0, 16)}.blood`);
       let source = await fs.promises.readFile(cached, 'utf8').catch(() => '');
       if (!source) {
-        const listing = await runBloodJson<{ name: string; sig?: string; doc?: string }[] | { message?: string }>(
-          ['map', '--sig', '--docs', '--all', '--json', 'std.*'], cwd);
+        const listing = await runBloodJson<{ name: string; kind: string; sig?: string; doc?: string }[] | { message?: string }>(
+          ['map', '--all', '--json', 'std.*'], cwd);
         if (!Array.isArray(listing)) throw new Error('message' in listing && listing.message ? listing.message : 'Blood did not list the standard library.');
-        source = listing.filter((d) => d.sig && !/\btest\b/.test(d.sig.split('(')[0]))
+        source = listing.filter((d) => d.sig && d.kind !== 'test' && d.kind !== 'impl' && !/^priv\b/.test(d.sig))
           .map((d) => (d.doc ? d.doc.split('\n').map((l) => `/// ${l}\n`).join('') : '') + d.sig!.replace(/\s*\n\s*/g, ' ')).join('\n');
         if (source) {
           await fs.promises.mkdir(this.storage.fsPath, { recursive: true });

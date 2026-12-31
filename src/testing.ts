@@ -131,6 +131,12 @@ export function registerTesting(index: LanguageIndex): vscode.Disposable {
         testRun.passed(item);
         continue;
       }
+      const refused = why.get(name);
+      if (!seen && refused && /not a seeded test/.test(refused)) {
+        print('Skipped: only a test that takes a seed can be fuzzed.', item);
+        testRun.skipped(item);
+        continue;
+      }
       const reason = seen?.detail || choice?.refusal || why.get(name) || general || seen?.stop || 'Blood did not report a result for this test.';
       const message = new vscode.TestMessage(reason.trim());
       const at = /\(([^()\n]+?\.blood):(\d+)\)/.exec(reason) ?? / at ([^\s:]+\.blood):(\d+)/.exec(reason);

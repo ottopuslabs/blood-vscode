@@ -45,6 +45,13 @@ const tests = {
     assert.equal(edit.entries().length, 2);
     await assert.rejects(run('vscode.executeDocumentRenameProvider', doc.uri, at, 'match'));
   },
+  async 'asks the compiler about a rename it is not sure of'(doc) {
+    const at = doc.positionAt(doc.getText().indexOf('y: f32 = 0.0'));
+    const edit = await run('vscode.executeDocumentRenameProvider', doc.uri, at, 'height');
+    assert.ok(edit.entries().length >= 1);
+    await assert.rejects(run('vscode.executeDocumentRenameProvider', doc.uri, at, 'broken_name'), /could mean something else/);
+    assert.ok(!doc.isDirty, 'trying the edits leaves the file alone');
+  },
   async 'gives signature help, type hints, semantic tokens and callers'(doc) {
     const text = doc.getText();
     const help = await run('vscode.executeSignatureHelpProvider', doc.uri, doc.positionAt(text.indexOf('shift(1.0') + 6), '(');

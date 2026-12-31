@@ -24,7 +24,8 @@ function rename(marked: string, to: string, others: Record<string, string> = {})
   const target = ws.targetAt(file, at);
   if (!target) return 'no target';
   const edits = ws.rename(target, to);
-  return typeof edits === 'string' ? `refused: ${edits}` : apply(file, edits);
+  if (typeof edits === 'string') return `refused: ${edits}`;
+  return edits.unsure ? `unsure: ${edits.unsure}` : apply(file, edits.edits);
 }
 
 const labels = (marked: string, others = {}, library = {}) => {
@@ -129,10 +130,26 @@ describe('rename', () => {
     expect(got).toBe('struct A { w: u64 }\nstruct B { v: u64 }\nfn f(a: A, b: B) -> u64 { a.w + b.v }\nfn g() -> A { A { w: 1 } }');
   });
   test('refuses when a use is ambiguous, a name is taken, or it is in a library', () => {
-    expect(rename('struct A { ¦v: u64 }\nstruct B { v: u64 }\nfn f() { mystery().v }', 'w')).toStartWith('refused: 1 other use');
+    expect(rename('struct A { ¦v: u64 }\nstruct B { v: u64 }\nfn f() { mystery().v }', 'w')).toBe('unsure: 1');
     expect(rename('fn ¦a() {}\nfn b() {}', 'b')).toStartWith('refused: `b` already exists');
     expect(rename('fn f(¦a: u64) { let b = a }', 'b')).toStartWith('refused: `b` is already used');
     expect(rename('fn f(¦a: u64) {}', 'match')).toStartWith('refused: `match`');
+  });
+  test('a service, its layers and their calls change together', () => {
+    const source = 'service Out { fn put(s: str) }\nlayer Real: Out { fn put(s: str) { helper() } fn helper() {} }\nlayer Fake: Out { fn put(s: str) {} }\nfn f() needs { Out } { Out.put("x") }';
+    const want = source.replaceAll('put(', 'send(');
+    expect(rename(source.replace('Out { fn put', 'Out { fn ¦put'), 'send')).toBe(want);
+    expect(rename(source.replace('Fake: Out { fn put', 'Fake: Out { fn ¦put'), 'send')).toBe(want);
+    expect(rename(source.replace('} fn helper', '} fn ¦helper'), 'aid')).toContain('fn aid() {}');
+  });
+  test('does not touch an operation of a trait from a library', () => {
+    const { ws, file, at } = open('namespace app\nstruct A {}\nimpl lib.Draw for A { fn ¦draw(a: A) {} }', {}, { l: 'namespace lib\npub trait Draw { fn draw(a: Self) }' });
+    expect(ws.rename(ws.targetAt(file, at)!, 'paint')).toContain('declared in a dependency');
+    const other = open('namespace app\nimpl gone.Draw for A { fn ¦draw(a: A) {} }');
+    expect(other.ws.rename(other.ws.targetAt(other.file, other.at)!, 'paint')).toContain("isn't in this workspace");
+  });
+  test('a method call that may come from a trait is not missed', () => {
+    expect(rename('trait Draw { fn ¦draw(a: Self) }\nstruct A {}\nimpl Draw for A { fn draw(a: A) {} }\nfn f(a: A) { a.draw() }', 'paint')).toStartWith('unsure');
   });
   test('closures, match arms and loops have their own scope', () => {
     expect(rename('fn f(x: u64, xs: Vec<u64>) { xs.filter { ¦x => x > 1 }\n x }', 'y')).toBe('fn f(x: u64, xs: Vec<u64>) { xs.filter { y => y > 1 }\n x }');

@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { qualified } from './lang/workspace';
@@ -31,6 +32,15 @@ export function splitArgs(text: string): string[] {
 export function duration(ns: number): string {
   for (const [unit, size] of [['s', 1e9], ['ms', 1e6], ['µs', 1e3]] as const) if (ns >= size) return `${(ns / size).toPrecision(3)} ${unit}`;
   return `${ns.toPrecision(3)} ns`;
+}
+
+/** Blood reports real paths, and the editor may have opened the file through a link. */
+function realPath(file: string): string {
+  try {
+    return fs.realpathSync.native(file);
+  } catch {
+    return file;
+  }
 }
 
 /** Percentages by file and line. Rows for one line, such as inlined copies, are added up. */
@@ -67,7 +77,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
 
   const paint = (editor: vscode.TextEditor) => {
     const groups: vscode.DecorationOptions[][] = STEPS.map(() => []);
-    for (const [line, { percent, names }] of heat.get(editor.document.uri.fsPath) ?? []) {
+    for (const [line, { percent, names }] of heat.get(realPath(editor.document.uri.fsPath)) ?? []) {
       const step = STEPS.filter((s) => percent >= s).length - 1;
       if (step < 0 || line > editor.document.lineCount) continue;
       groups[step].push({
@@ -116,15 +126,19 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       void vscode.window.showWarningMessage(`No samples: ${report.note ?? 'the program finished too quickly.'}`);
       return;
     }
-    heat = heatByLine(report.samples.hot_lines, cwd);
+    heat = heatByLine(report.samples.hot_lines, realPath(cwd));
     const ms = report.summary?.wall_ms;
     status.text = `$(flame) ${ms === undefined ? 'Profile' : duration(ms * 1e6)}${report.summary?.heap_allocs == null ? '' : ` · ${report.summary.heap_allocs} allocations`}`;
     status.show();
     paintAll();
     const picks = [...heat].flatMap(([file, lines]) => [...lines].map(([line, h]) => ({
-      label: `${h.percent.toFixed(1)}%`, description: `${path.relative(cwd, file)}:${line}`, detail: [...h.names].join(', '), file, line, percent: h.percent,
+      label: `${h.percent.toFixed(1)}%`, description: `${path.relative(realPath(cwd), file)}:${line}`, detail: [...h.names].join(', '), file, line, percent: h.percent,
     }))).sort((a, b) => b.percent - a.percent).slice(0, 50);
     const go = await vscode.window.showQuickPick(picks, { title: 'Where the time went', matchOnDescription: true, matchOnDetail: true });
+    if (go && !fs.existsSync(go.file)) {
+      void vscode.window.showInformationMessage(`${go.description} is part of the standard library, so there is no file to open here.`);
+      return;
+    }
     if (go) await vscode.window.showTextDocument(vscode.Uri.file(go.file), { selection: new vscode.Range(go.line - 1, 0, go.line - 1, 0) });
   };
 
@@ -150,7 +164,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     vscode.window.onDidChangeVisibleTextEditors(paintAll),
     // Line numbers stop matching once the file changes.
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.contentChanges.length && heat.delete(e.document.uri.fsPath)) paintAll();
+      if (e.contentChanges.length && heat.delete(realPath(e.document.uri.fsPath))) paintAll();
     }),
     vscode.languages.registerCodeLensProvider(SELECTOR, {
       onDidChangeCodeLenses: lensesChanged.event,

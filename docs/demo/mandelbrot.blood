@@ -1,0 +1,71 @@
+/// A small program with one hot loop, for the pictures in the README.
+namespace demo
+
+pub struct View { pub x: f64 = -0.7, pub y: f64 = 0.0, pub scale: f64 = 2.8 }
+
+pub enum Shade { Inside, Edge, Outside { steps: u64 } }
+
+/// How many steps a point takes to escape, up to `limit`.
+pub fn escape(cx: f64, cy: f64, limit: u64) -> u64 {
+    let x = 0.0
+    let y = 0.0
+    let steps = 0u64
+    while steps < limit {
+        let xx = x * x
+        let yy = y * y
+        if xx + yy > 4.0 { return steps }
+        y = 2.0 * x * y + cy
+        x = xx - yy + cx
+        steps += 1
+    }
+    limit
+}
+
+pub fn shade(steps: u64, limit: u64) -> Shade {
+    if steps == limit { return .Inside }
+    if steps > limit / 8 { return .Edge }
+    .Outside { steps: steps }
+}
+
+pub fn Shade.glyph(s: Shade) -> str {
+    match s {
+        .Inside => "#"
+        .Edge => "+"
+        .Outside { steps } => if steps > 6 { "." } else { " " }
+    }
+}
+
+pub fn render(view: View, width: u64, height: u64, limit: u64) -> str {
+    let rows: Vec<str> = []
+    for row in 0..height {
+        let cells: Vec<str> = []
+        for column in 0..width {
+            let cx = view.x + (column.to_f64() / width.to_f64() - 0.5) * view.scale
+            let cy = view.y + (row.to_f64() / height.to_f64() - 0.5) * view.scale
+            cells.push(shade(escape(cx, cy, limit), limit).glyph())
+        }
+        rows.push(cells.join(""))
+    }
+    rows.join("\n")
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let picture = render(View {}, 600, 300, 4000)
+        std.sys.Stdio.write_out("${picture.len()} bytes\n")?
+    }
+}
+
+pub fn bench_escape(mut b: std.perf.Bencher) -> u64 {
+    let total = 0u64
+    while b.step() { total += escape(-0.5, 0.5, 1000) }
+    total
+}
+
+test "the origin never escapes" {
+    assert escape(0.0, 0.0, 100) == 100
+}
+
+test "a far point escapes at once" {
+    assert escape(3.0, 3.0, 100) == 1
+}

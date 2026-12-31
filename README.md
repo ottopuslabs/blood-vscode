@@ -1,8 +1,8 @@
-<img src="icons/icon.png" width="96" alt="">
+<p align="center"><img src="icons/icon.png" width="128" alt=""></p>
 
-# Blood Lens
+<h1 align="center">Blood Lens</h1>
 
-**See where your [Blood](https://github.com/anomalyco/blood) code spends its time, line by line.** With completion, rename, references, tests and debugging.
+<p align="center"><b>See where your <a href="https://github.com/anomalyco/blood">Blood</a> code spends its time, line by line.</b><br>With completion, rename, references, tests and debugging.</p>
 
 ![Clicking Profile above main runs the program, lists the slowest lines, and colors each line by its share of the time](docs/images/profile.gif)
 

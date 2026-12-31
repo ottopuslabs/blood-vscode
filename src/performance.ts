@@ -12,7 +12,7 @@ interface ProfileReport {
   message?: string;
   error?: string;
   note?: string | null;
-  failure?: { reason: string } | null;
+  failure?: { reason: string; verdict?: string } | null;
   summary?: { wall_ms: number; heap_allocs?: number | null; heap_bytes?: number | null } | null;
   samples?: { total_samples: number; hot_lines: HotLine[] } | null;
 }
@@ -120,10 +120,12 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     const report = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Profiling ${entry}`, cancellable: true },
       (_, token) => runBloodJson<ProfileReport>(['profile', entry!, '--lines', '--no-checksum', '--json', '--', ...splitArgs(args)], cwd, token));
-    if (!report.ok) throw new Error(report.failure?.reason ?? report.message ?? report.error ?? 'Blood could not profile this program.');
+    // Blood 0.0.28 answers `sample_failed` when the program ends before the sampler gets hold of it.
+    const tooShort = report.failure?.verdict === 'sample_failed';
+    if (!report.ok && !tooShort) throw new Error(report.failure?.reason ?? report.message ?? report.error ?? 'Blood could not profile this program.');
     if (!report.samples?.hot_lines.length) {
       clear();
-      void vscode.window.showWarningMessage(`No samples: ${report.note ?? 'the program finished too quickly.'}`);
+      void vscode.window.showWarningMessage(report.note ? `No samples: ${report.note}` : 'The program finished too quickly to measure. Give it arguments that keep it busy for about a second.');
       return;
     }
     heat = heatByLine(report.samples.hot_lines, realPath(cwd));
@@ -131,10 +133,15 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     status.text = `$(flame) ${ms === undefined ? 'Profile' : duration(ms * 1e6)}${report.summary?.heap_allocs == null ? '' : ` · ${report.summary.heap_allocs} allocations`}`;
     status.show();
     paintAll();
-    const picks = [...heat].flatMap(([file, lines]) => [...lines].map(([line, h]) => ({
+    interface Pick extends vscode.QuickPickItem { file: string; line: number; percent: number }
+    const rows: Pick[] = [...heat].flatMap(([file, lines]) => [...lines].map(([line, h]) => ({
       label: `${h.percent.toFixed(1)}%`, description: `${path.relative(realPath(cwd), file)}:${line}`, detail: [...h.names].join(', '), file, line, percent: h.percent,
-    }))).sort((a, b) => b.percent - a.percent).slice(0, 50);
-    const go = await vscode.window.showQuickPick(picks, { title: 'Where the time went', matchOnDescription: true, matchOnDetail: true });
+    }))).sort((a, b) => b.percent - a.percent);
+    // Your own lines come first: those are the ones you can change.
+    const isOwn = (p: Pick) => !path.relative(realPath(cwd), p.file).startsWith('..') && fs.existsSync(p.file);
+    const group = (label: string, list: Pick[]): Pick[] => list.length
+      ? [{ label: `${label}: ${list.reduce((sum, p) => sum + p.percent, 0).toFixed(0)}%`, kind: vscode.QuickPickItemKind.Separator, file: '', line: 0, percent: 0 }, ...list.slice(0, 50)] : [];
+    const go = await vscode.window.showQuickPick([...group('This package', rows.filter(isOwn)), ...group('Dependencies and standard library', rows.filter((p) => !isOwn(p)))], { title: 'Where the time went', matchOnDescription: true, matchOnDetail: true });
     if (go && !fs.existsSync(go.file)) {
       void vscode.window.showInformationMessage(`${go.description} is part of the standard library, so there is no file to open here.`);
       return;

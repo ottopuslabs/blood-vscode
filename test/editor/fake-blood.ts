@@ -57,6 +57,15 @@ switch (args[0]) {
   case 'bench':
     print({ ok: true, benchmarks: [{ name: args.at(-1), stats: { median_ns_per_iter: 1.6356902, p95_ns_per_iter: 1.69, allocs_per_iter: 0 } }] });
     break;
+  case 'profile':
+    print({
+      ok: true, summary: { wall_ms: 1024.3 }, note: null, failure: null,
+      samples: { total_samples: 772, hot_lines: [
+        { fn_name: 'std.compress.deflate.plan_run_long', file: 'std/compress/deflate/encode/dp.blood', line: 323, samples: 81, self_pct: 10.49 },
+        { fn_name: 'app.width', file: 'math.blood', line: lineOf('math.blood', 'p.clone()'), samples: 20, self_pct: 2.6 },
+      ] },
+    });
+    break;
   case 'show':
     print({ target: 'app.Point', binding: 'app.Point', count: 1, items: [{ name: 'app.Json_for_Point', source: 'namespace app;\n\nimpl std.Json for Point {}' }] });
     break;

@@ -90,6 +90,19 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     await command('blood.runBenchmark', 'app.bench_sum', root);
     assert.ok((await titles()).some((t) => t.startsWith('1.64 ns per iteration')));
   },
+  async 'profiles, and lists the package\'s own lines first'(doc) {
+    const accept = () => command('workbench.action.acceptSelectedQuickOpenItem');
+    const profiles = () => calls().filter((c) => c.args[0] === 'profile').length;
+    const done = command('blood.profile', 'app.main', root);
+    let finished = false;
+    void done.then(() => { finished = true; });
+    // The first prompt asks for arguments, the second lists the lines.
+    await until('the profile', async () => { await accept(); return profiles() === 1; });
+    await until('a chosen line', async () => { await accept(); return finished; });
+    const editor = vscode.window.activeTextEditor!;
+    assert.equal(editor.document.uri.fsPath, doc.uri.fsPath);
+    assert.match(doc.lineAt(editor.selection.active.line).text, /p\.clone\(\)/);
+  },
   async 'runs tests and reports the failure'() {
     await command('testing.refreshTests');
     await command('testing.runAll');

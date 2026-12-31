@@ -241,6 +241,8 @@ function patternStart(source: string, tokens: Token[], arrow: number, floor: num
   let i = arrow - 1;
   while (i > floor) {
     const t = tokens[i];
+    // Before looking at `t`: it may close the body of the arm above.
+    if (source.slice(tokens[i].end, tokens[i + 1].start).includes('\n') && tokens[i].text !== '|' && tokens[i + 1].text !== '|') return i + 1;
     if (t.kind === 'punct') {
       if (CLOSERS.has(t.text)) {
         let depth = 0;
@@ -258,7 +260,6 @@ function patternStart(source: string, tokens: Token[], arrow: number, floor: num
         return tokens[j].text === '{' && !source.slice(tokens[j].end, t.end).includes('\n') ? j + 1 : i + 1;
       }
     }
-    if (i < arrow && source.slice(tokens[i].end, tokens[i + 1].start).includes('\n') && tokens[i].text !== '|' && tokens[i + 1].text !== '|') return i + 1;
     i--;
   }
   return i + 1;

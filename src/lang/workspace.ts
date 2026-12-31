@@ -244,8 +244,11 @@ export class BloodWorkspace {
       const label = this.labelTarget(file, i, namespace);
       if (label) return label;
       const binding = lookupLocal(file.parsed, t.text, t.start);
-      if (binding) return { kind: 'local', file, binding };
-      const found = this.resolvePath(t.text, namespace, file);
+      // In `noise.Noise { seed: seed }` the first `seed` is a field, also when nothing here knows the struct.
+      const isLabel = tokens[i + 1]?.text === ':' && !t.interpolated && binding?.start !== t.start;
+      if (binding && !isLabel) return { kind: 'local', file, binding };
+      // A function has no members, so in `noise.Noise` a function `noise` isn't meant but a package.
+      const found = this.resolvePath(t.text, namespace, file).filter(({ decl }) => decl.kind !== 'fn' || tokens[i + 1]?.text !== '.');
       if (found.length) return { kind: 'decls', decls: found, certain: true };
       return undefined;
     }

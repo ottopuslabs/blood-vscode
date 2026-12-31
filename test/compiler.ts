@@ -2,7 +2,7 @@
 /**
  * Checks the extension's assumptions against the real compiler, on a throwaway copy of a Blood package:
  * the commands it runs, and that a rename leaves code that still compiles.
- * Usage: bun test/compiler.ts <package folder> [renames to try]
+ * Usage: bun test/compiler.ts <package folder> [renames to try, or `all`]
  */
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -13,7 +13,7 @@ import { bindingsOf } from '../src/lang/scope';
 import { BloodWorkspace, Edit, Target, qualified } from '../src/lang/workspace';
 
 const from = path.resolve(process.argv[2] ?? '.');
-const tries = Number(process.argv[3] ?? 40);
+const tries = process.argv[3] === 'all' ? Infinity : Number(process.argv[3] ?? 40);
 const blood = process.env.BLOOD_PATH ?? path.join(os.homedir(), '.blood', 'bin', 'blood');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'blood-tools-'));
 const root = path.join(temp, path.basename(from));
@@ -116,11 +116,10 @@ for (const { what, target } of picked) {
   if (unsure && check.ok !== true) {
     refused++;
     console.log(`     refused ${what}: ${unsure} unclear uses`);
-  } else {
+  } else if (check.ok === true) {
     renamed++;
     if (unsure) settled++;
-  }
-  if (!unsure && check.ok !== true) report(`rename ${what} to ${to}`, false, (check.diagnostics?.[0] ?? check.message ?? '').slice(0, 300));
+  } else report(`rename ${what} to ${to}`, false, (check.diagnostics?.[0] ?? check.message ?? '').slice(0, 300));
   for (const [id, list] of byFile) fs.writeFileSync(path.join(root, id), list[0].file.parsed.source);
 }
 console.log(`${renamed} renames compile (${settled} only the compiler could confirm), ${refused} refused.`);

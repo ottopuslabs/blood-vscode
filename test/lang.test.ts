@@ -163,6 +163,19 @@ describe('rename', () => {
     expect(rename(src, 'lines')).toBe(src.replace('¦', '').replace('rows: i64', 'lines: i64').replace('radius, rows }', 'radius, lines: rows }'));
     expect(rename('namespace app\nenum Shape { Ball { ¦rows: i64 } }\nfn f() -> i64 {\n    match mystery() {\n        .Ball { rows } => rows\n    }\n}\n', 'lines')).toBe('unsure: 1');
   });
+  test('a local used in an arm below one that ends in braces', () => {
+    const src = 'namespace app\nfn f(k: Kind, ¦by: i64) -> i64 {\n    match k {\n        .A => { g(by) }\n        .B => { by + 1 }\n        .C { n } => g(by, n)\n        .D => { assert by == 1 }\n    }\n}\n';
+    expect(rename(src, 'step')).toBe(src.replace('¦', '').replaceAll('by', 'step'));
+  });
+  test('a payload used in an arm above another', () => {
+    const src = 'namespace app\nfn f(k: Kind) -> i64 {\n    match k {\n        .A { ¦half } => g(half, 0, half)\n        .B { half } => g(half)\n    }\n}\n';
+    expect(rename(src, 'part')).toBe(src.replace('¦', '').replace('.A { half } => g(half, 0, half)', '.A { half: part } => g(part, 0, part)'));
+  });
+  test('a label and a package that share a name with a local and a function', () => {
+    const src = 'namespace app\nfn f(¦seed: u32) { let n = noise.Noise { seed: seed } }\nfn noise(n: u32) -> u32 { n }\nfn g() -> u32 { noise(1) }\n';
+    expect(rename(src, 'start')).toBe(src.replace('¦', '').replace('(seed', '(start').replace(': seed }', ': start }'));
+    expect(rename(src.replace('¦', '').replace('fn noise', 'fn ¦noise'), 'hiss')).toBe(src.replace('¦', '').replace('fn noise', 'fn hiss').replace('{ noise(1)', '{ hiss(1)'));
+  });
   test('sees names that are only keywords elsewhere', () => {
     const src = 'namespace app\nstruct Row { ¦side: i64 }\nfn f(rows: Vec<Row>) -> i64 {\n    let service = rows[0]\n    for layer in rows { g(layer.side) }\n    service.side\n}\n';
     expect(rename(src, 'edge')).toBe(src.replace('¦', '').replaceAll('side', 'edge'));

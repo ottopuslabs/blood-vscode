@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- New icon: a red drop with the eye and arms of [Otto](https://ottogui.app), our Git client.
+
 ## 0.3.0
 
 - The extension is now `ottopuslabs.blood-lens`. Uninstall `anomalyco.blood` before you install this version.

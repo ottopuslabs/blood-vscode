@@ -73,12 +73,13 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     await command('blood.lintFile');
     const lint = await until('lint', () => vscode.languages.getDiagnostics(doc.uri).find((d) => d.source === 'blood lint'));
     assert.equal(doc.getText(lint.range), 'p.clone()');
-    const titles = (await command<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, lint.range)).map((a) => a.title);
-    assert.ok(titles.includes('Remove the unneeded clone'), titles.join());
+    // VS Code answers with nothing when another extension registers its actions during the request, so ask again.
+    const action = (title: string, range: vscode.Range) => until(title, async () =>
+      (await command<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, range)).find((a) => a.title === title));
+    await action('Remove the unneeded clone', lint.range);
     const at = doc.positionAt(doc.getText().indexOf('match side') + 1);
-    const actions = await command<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, new vscode.Range(at, at));
-    const fill = actions.find((a) => a.title === 'Add the missing match arms');
-    assert.match(fill!.edit!.entries()[0][1][0].newText, /\.Right => \$right,/);
+    const fill = await action('Add the missing match arms', new vscode.Range(at, at));
+    assert.match(fill.edit!.entries()[0][1][0].newText, /\.Right => \$right,/);
   },
   async 'offers run, debug, profile and benchmark, and shows a result'(doc) {
     const titles = async () => (await command<vscode.CodeLens[]>('vscode.executeCodeLensProvider', doc.uri, 50)).map((l) => l.command?.title ?? '');

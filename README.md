@@ -70,4 +70,4 @@ Found a bug? [Open an issue](https://github.com/ottopuslabs/blood-vscode/issues)
 
 ## License
 
-MIT. The TextMate grammar comes from the [Blood repository](https://github.com/anomalyco/blood/tree/dev/editors/textmate), also MIT.
+[MIT](LICENSE)

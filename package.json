@@ -1,28 +1,47 @@
 {
-  "name": "blood",
-  "displayName": "Blood",
-  "description": "Blood language support: TextMate syntax highlighting, language server (diagnostics, hover, definitions, symbols), icons and breakpoints.",
-  "version": "0.2.0",
-  "publisher": "anomalyco",
+  "name": "blood-tools",
+  "displayName": "Blood Tools",
+  "description": "Blood language support: completion, rename, references, tests, debugging, and a profiler that shows where the time goes, line by line.",
+  "version": "0.3.0",
+  "publisher": "bgraokmush",
   "license": "MIT",
+  "icon": "icons/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bgraokmush/blood-vscode.git"
+  },
   "engines": {
     "vscode": "^1.91.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Testing",
+    "Debuggers",
+    "Linters",
+    "Snippets"
   ],
   "keywords": [
     "blood",
     "blood-lang",
-    "syntax-highlighting",
     "language-server",
-    "lsp"
+    "profiler",
+    "testing"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
     "onLanguage:blood",
-    "workspaceContains:**/package.blood"
+    "workspaceContains:**/package.blood",
+    "onDebugResolve:blood"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Completion and navigation work. Anything that runs the `blood` command waits until you trust the workspace.",
+      "restrictedConfigurations": [
+        "blood.languageServer.path"
+      ]
+    }
+  },
   "contributes": {
     "languages": [
       {
@@ -54,12 +73,44 @@
     ],
     "commands": [
       {
+        "command": "blood.run",
+        "title": "Run Program",
+        "category": "Blood"
+      },
+      {
+        "command": "blood.debug",
+        "title": "Debug Program",
+        "category": "Blood"
+      },
+      {
+        "command": "blood.profile",
+        "title": "Profile Program",
+        "category": "Blood"
+      },
+      {
+        "command": "blood.clearProfile",
+        "title": "Clear Profile",
+        "category": "Blood"
+      },
+      {
+        "command": "blood.lintFile",
+        "title": "Lint This File",
+        "category": "Blood"
+      },
+      {
+        "command": "blood.showGenerated",
+        "title": "Show Generated Code",
+        "category": "Blood"
+      },
+      {
         "command": "blood.restartLanguageServer",
-        "title": "Blood: Restart Language Server"
+        "title": "Restart Language Server",
+        "category": "Blood"
       },
       {
         "command": "blood.showLanguageServerLog",
-        "title": "Blood: Show Language Server Log"
+        "title": "Show Language Server Log",
+        "category": "Blood"
       }
     ],
     "configuration": {
@@ -85,7 +136,125 @@
           ],
           "default": "off",
           "description": "Trace communication with the Blood language server in the Blood Language Server output channel."
+        },
+        "blood.lint.onSave": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Run `blood lint` on a file when you save it."
+        },
+        "blood.codeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show Run, Debug, Profile and Run benchmark above the functions they apply to."
         }
+      }
+    },
+    "snippets": [
+      {
+        "language": "blood",
+        "path": "./snippets/blood.json"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "blood.showGenerated",
+          "when": "editorLangId == blood",
+          "group": "navigation@9"
+        }
+      ]
+    },
+    "taskDefinitions": [
+      {
+        "type": "blood",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The blood command, such as check, build, test, lint or run."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "More arguments."
+          },
+          "package": {
+            "type": "string",
+            "description": "The package folder, relative to the workspace folder."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "blood",
+        "label": "Blood",
+        "owner": "blood",
+        "source": "blood",
+        "fileLocation": [
+          "autoDetect",
+          "${cwd}"
+        ],
+        "pattern": {
+          "regexp": "^\\[\\w+\\] \\w+ (\\w+): (.*) at (\\S+\\.blood):(\\d+):(\\d+)",
+          "code": 1,
+          "message": 2,
+          "file": 3,
+          "line": 4,
+          "column": 5
+        }
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "blood",
+        "label": "Blood",
+        "languages": [
+          "blood"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "entry": {
+                "type": "string",
+                "description": "The function to start, such as app.main. Leave it out to use the package's own `main`."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the program."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The package folder."
+              },
+              "env": {
+                "type": "object",
+                "description": "Environment variables for the program."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "blood",
+            "request": "launch",
+            "name": "Debug Blood program"
+          }
+        ]
+      }
+    ],
+    "configurationDefaults": {
+      "[blood]": {
+        "editor.semanticHighlighting.enabled": true
       }
     }
   },
@@ -94,7 +263,9 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "package": "bun run build && bunx @vscode/vsce package --no-dependencies",
-    "test:lsp": "node scripts/lsp-smoke.mjs"
+    "test:lsp": "node scripts/lsp-smoke.mjs",
+    "test": "bun test ./test/lang.test.ts",
+    "test:editor": "bun run build && node test/editor/run.mjs"
   },
   "dependencies": {
     "vscode-languageclient": "^12.0.0"

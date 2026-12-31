@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.3.0
+
+- The extension is now `bgraokmush.blood-tools`. Uninstall `anomalyco.blood` before you install this version.
+- Added completion, parameter help, type hints, semantic colors and snippets.
+- Added find references, rename, type definition, implementations and call hierarchy.
+- Added the Testing view, debugging, lint, tasks, and quick fixes for missing `match` arms and fields.
+- Added the line-by-line profiler and benchmark results in the editor.
+- Fixed `--stdio` being passed to the language server twice.
+- Fixed the restart command reporting a restart when the server didn't start.
+- The extension no longer runs `blood` in a workspace you haven't trusted.
+
+## 0.2.0
+
+- Syntax highlighting and the `blood lsp` client.

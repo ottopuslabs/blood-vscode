@@ -211,8 +211,11 @@ try {
   assert(Array.isArray(symbols) && symbols.length > 0, 'documentSymbol returned no symbols');
   console.log(`Document symbols: ${symbols.length}`);
 
-  const structPos = positionOf(text, 'pub struct TextLayer');
-  const hoverPos = addOffset(structPos, 'pub struct TextLayer', 'pub struct '.length + 1);
+  const struct = /^pub struct (\w+)/m.exec(text);
+  assert(struct, 'this file has no `pub struct` to look up; pass another one');
+  const name = struct[1];
+  const structPos = positionOf(text, struct[0]);
+  const hoverPos = addOffset(structPos, struct[0], 'pub struct '.length + 1);
   const hover = await request('textDocument/hover', {
     textDocument: { uri: fileUri },
     position: hoverPos,
@@ -221,7 +224,7 @@ try {
     `hover returned nothing at ${hoverPos.line + 1}:${hoverPos.character + 1}`);
   console.log('Hover: ok');
 
-  const usageNeedle = '-> TextLayer';
+  const usageNeedle = `-> ${name}`;
   const usageBase = positionOf(text, usageNeedle);
   const usagePos = addOffset(usageBase, usageNeedle, '-> '.length + 1);
   const definition = await request('textDocument/definition', {
@@ -234,7 +237,7 @@ try {
   assert(targetUri === fileUri, `definition pointed to unexpected URI: ${targetUri}`);
   console.log(`Definition: ok (line ${(locations[0].range?.start?.line ?? locations[0].targetRange?.start?.line ?? -1) + 1})`);
 
-  const workspaceSymbols = await request('workspace/symbol', { query: 'TextLayer' });
+  const workspaceSymbols = await request('workspace/symbol', { query: name });
   assert(Array.isArray(workspaceSymbols), 'workspace/symbol did not return an array');
   console.log(`Workspace symbols: ${workspaceSymbols.length}`);
 

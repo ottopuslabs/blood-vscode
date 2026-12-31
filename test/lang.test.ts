@@ -1,0 +1,169 @@
+import { describe, expect, test } from 'bun:test';
+import { tokenize } from '../src/lang/lexer';
+import { parse, walk } from '../src/lang/parser';
+import { BloodWorkspace, Edit, SourceFile } from '../src/lang/workspace';
+
+/** Load a source with one `|` marking the cursor. */
+function open(marked: string, others: Record<string, string> = {}, library: Record<string, string> = {}) {
+  const at = marked.indexOf('¦');
+  const ws = new BloodWorkspace();
+  for (const [id, text] of Object.entries(others)) ws.set(id, text);
+  for (const [id, text] of Object.entries(library)) ws.set(id, text, true);
+  const file = ws.set('main', marked.replace('¦', ''));
+  return { ws, file, at };
+}
+
+function apply(file: SourceFile, edits: Edit[]): string {
+  let text = file.parsed.source;
+  for (const e of edits.filter((x) => x.file === file).sort((a, b) => b.start - a.start)) text = text.slice(0, e.start) + e.text + text.slice(e.end);
+  return text;
+}
+
+function rename(marked: string, to: string, others: Record<string, string> = {}): string {
+  const { ws, file, at } = open(marked, others);
+  const target = ws.targetAt(file, at);
+  if (!target) return 'no target';
+  const edits = ws.rename(target, to);
+  return typeof edits === 'string' ? `refused: ${edits}` : apply(file, edits);
+}
+
+const labels = (marked: string, others = {}, library = {}) => {
+  const { ws, file, at } = open(marked, others, library);
+  return ws.complete(file, at).sort((a, b) => a.rank - b.rank).map((c) => c.label);
+};
+
+const SHAPES = `namespace app
+
+/// A point.
+pub struct Point { pub x: f32, pub y: f32 = 0.0 }
+pub enum Side { Left, Right, Edge { at: u64 } }
+pub struct Row { pub side: Side, pub points: Vec<Point> }
+pub const Point.ZERO: Point = Point { x: 0.0, y: 0.0 }
+pub fn Point.new(x: f32, y: f32) -> Point { Point { x: x, y: y } }
+/// Move a point.
+pub fn Point.shift(p: Point, dx: f32, mut log: Log) -> Point { p }
+pub fn place(side: Side, count: u64) -> Row { Row { side, points: [] } }
+`;
+
+describe('lexer', () => {
+  test('finds names inside interpolated strings, but not in raw ones', () => {
+    const names = tokenize('"a $b ${c.d + "x$e"} $$f" r#"$g"#').filter((t) => t.kind === 'ident').map((t) => t.text);
+    expect(names).toEqual(['b', 'c', 'd', 'e']);
+  });
+  test('keeps ranges and floats apart', () => {
+    expect(tokenize('0..10 1.5 x.0').map((t) => t.text)).toEqual(['0', '..', '10', '1.5', 'x', '.', '0']);
+  });
+  test('an unfinished string does not hide the next declaration', () => {
+    expect(parse('fn a() { "oops\n}\n\nfn b() {}').decls.map((d) => d.name)).toContain('b');
+  });
+});
+
+describe('parser', () => {
+  test('reads declarations, members, docs and clauses', () => {
+    const { decls } = parse(SHAPES + 'pub fn load(p: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { p }\ntest "it works" { assert true }\n');
+    expect([...walk(decls)].map((d) => `${d.kind} ${d.name}`)).toEqual([
+      'struct Point', 'field Point.x', 'field Point.y', 'enum Side', 'variant Side.Left', 'variant Side.Right', 'variant Side.Edge', 'field Side.Edge.at',
+      'struct Row', 'field Row.side', 'field Row.points', 'const Point.ZERO', 'fn Point.new', 'fn Point.shift', 'fn place', 'fn load', 'test it works']);
+    expect(decls[0].doc).toBe('A point.');
+    expect(decls.find((d) => d.name === 'load')!.signature).toBe('pub fn load(p: str) -> str needs { std.sys.Fs } fails { std.sys.IoError }');
+  });
+});
+
+describe('completion', () => {
+  test('fields and methods after a dot', () => {
+    expect(labels('namespace app\nfn f(p: Point) { p.¦ }', { s: SHAPES })).toEqual(['x', 'y', 'shift']);
+  });
+  test('follows calls, fields and indexing', () => {
+    expect(labels('namespace app\nfn f() { let r = place(.Left, 1)\n r.points[0].¦ }', { s: SHAPES })).toEqual(['x', 'y', 'shift']);
+  });
+  test('companions after a type name', () => {
+    expect(labels('namespace app\nfn f() { let p = Point.¦ }', { s: SHAPES })).toEqual(['ZERO', 'new', 'shift']);
+  });
+  test('variants where an enum is expected', () => {
+    expect(labels('namespace app\nfn f() { place(.¦) }', { s: SHAPES })).toEqual(['Left', 'Right', 'Edge']);
+    expect(labels('namespace app\nfn f() { let r = Row { side: .¦ } }', { s: SHAPES })).toEqual(['Left', 'Right', 'Edge']);
+    expect(labels('namespace app\nfn f(s: Side) { match s { .¦ } }', { s: SHAPES })).toEqual(['Left', 'Right', 'Edge']);
+  });
+  test('missing fields in a literal come first', () => {
+    expect(labels('namespace app\nfn f() { let p = Point { x: 1.0, ¦ } }', { s: SHAPES })[0]).toBe('y');
+  });
+  test('locals in scope only', () => {
+    const got = labels('namespace app\nfn f(a: u64) { if true { let hidden = 1 }\n for i in 0..a { let b = i\n ¦ } }');
+    expect(got.slice(0, 3).sort()).toEqual(['a', 'b', 'i']);
+    expect(got).not.toContain('hidden');
+  });
+  test('library methods, without private ones', () => {
+    const std = 'namespace std\npub fn std.text.trim(s: str) -> str { s }\npriv fn std.text.secret(s: str) -> str { s }\n';
+    expect(labels('namespace app\nfn f(s: str) { s.trim().¦ }', {}, { std })).toEqual(['trim']);
+  });
+  test('nothing inside a string or after a number', () => {
+    expect(labels('fn f() { "a.¦" }')).toEqual([]);
+    expect(labels('fn f() { 1¦ }')).toEqual([]);
+  });
+});
+
+describe('signature help', () => {
+  test('leaves out a method receiver and tracks the argument', () => {
+    const { ws, file, at } = open('namespace app\nfn f(p: Point) { p.shift(1.0, ¦) }', { s: SHAPES });
+    expect(ws.signatureAt(file, at)).toEqual({ label: 'Point.shift(dx: f32, mut log: Log) -> Point', doc: 'Move a point.', params: ['dx: f32', 'mut log: Log'], active: 1 });
+  });
+  test('says nothing in a declaration', () => {
+    const { ws, file, at } = open('fn f(a: u64, ¦b: u64) {}');
+    expect(ws.signatureAt(file, at)).toBeUndefined();
+  });
+});
+
+describe('rename', () => {
+  test('keeps shadowed locals apart', () => {
+    expect(rename('fn f() { let ¦a = 1\n let g = a\n let a = a + 2\n a }', 'z')).toBe('fn f() { let z = 1\n let g = z\n let a = z + 2\n a }');
+  });
+  test('reaches interpolated strings', () => {
+    expect(rename('fn f(¦n: u64) { "x $n ${n + 1}" }', 'm')).toBe('fn f(m: u64) { "x $m ${m + 1}" }');
+  });
+  test('expands shorthand for a local and for a field', () => {
+    expect(rename('namespace app\nfn f(¦side: Side) -> Row { Row { side, points: [] } }', 's', { s: SHAPES })).toContain('Row { side: s, points: [] }');
+    expect(rename(SHAPES.replace('pub side: Side', 'pub ¦side: Side'), 'edge')).toContain('Row { edge: side, points: [] }');
+  });
+  test('renames a field but not a same-named field elsewhere', () => {
+    const got = rename('struct A { ¦v: u64 }\nstruct B { v: u64 }\nfn f(a: A, b: B) -> u64 { a.v + b.v }\nfn g() -> A { A { v: 1 } }', 'w');
+    expect(got).toBe('struct A { w: u64 }\nstruct B { v: u64 }\nfn f(a: A, b: B) -> u64 { a.w + b.v }\nfn g() -> A { A { w: 1 } }');
+  });
+  test('refuses when a use is ambiguous, a name is taken, or it is in a library', () => {
+    expect(rename('struct A { ¦v: u64 }\nstruct B { v: u64 }\nfn f() { mystery().v }', 'w')).toStartWith('refused: 1 other use');
+    expect(rename('fn ¦a() {}\nfn b() {}', 'b')).toStartWith('refused: `b` already exists');
+    expect(rename('fn f(¦a: u64) { let b = a }', 'b')).toStartWith('refused: `b` is already used');
+    expect(rename('fn f(¦a: u64) {}', 'match')).toStartWith('refused: `match`');
+  });
+  test('closures, match arms and loops have their own scope', () => {
+    expect(rename('fn f(x: u64, xs: Vec<u64>) { xs.filter { ¦x => x > 1 }\n x }', 'y')).toBe('fn f(x: u64, xs: Vec<u64>) { xs.filter { y => y > 1 }\n x }');
+    expect(rename('fn f(o: Option<u64>, v: u64) -> u64 { match o { .Some(¦v) => v + 1, .None => v } }', 'w')).toBe('fn f(o: Option<u64>, v: u64) -> u64 { match o { .Some(w) => w + 1, .None => v } }');
+  });
+});
+
+describe('type hints', () => {
+  test('shows types that are known', () => {
+    const { ws, file } = open('namespace app\nfn f() { let a = Point.new(1.0, 2.0)\n let b = a.x\n let c = Point { x: 1.0 }\n let d = who() }', { s: SHAPES });
+    expect(ws.typeHints(file, 0, 1e9).map((h) => h.type)).toEqual(['app.Point', 'f32']);
+  });
+});
+
+describe('fill in', () => {
+  const fill = (marked: string, what: 'fillMatch' | 'fillFields') => {
+    const { ws, file, at } = open(marked, { s: SHAPES });
+    const edit = ws[what](file, at);
+    return edit && apply(file, [edit]);
+  };
+  test('adds the match arms that are missing', () => {
+    expect(fill('namespace app\nfn f(s: Side) -> u64 {\n    ma¦tch s {\n        .Left => 1\n    }\n}', 'fillMatch'))
+      .toBe('namespace app\nfn f(s: Side) -> u64 {\n    match s {\n        .Left => 1\n        .Right => $right,\n        .Edge { at } => $edge,\n    }\n}');
+  });
+  test('leaves a complete match alone, but not one with a guard', () => {
+    expect(fill('namespace app\nfn f(s: Side) { ma¦tch s { .Left | .Right => 1, .Edge { at } => at } }', 'fillMatch')).toBeUndefined();
+    expect(fill('namespace app\nfn f(s: Side) { ma¦tch s { .Left => 1, _ => 2 } }', 'fillMatch')).toBeUndefined();
+    expect(fill('namespace app\nfn f(s: Side) { ma¦tch s { .Left | .Right => 1, .Edge { at } if at > 1 => at } }', 'fillMatch')).toContain('.Edge { at } => $edge');
+  });
+  test('adds only the fields that have no default', () => {
+    expect(fill('namespace app\nfn f() {\n    Point {¦}\n}', 'fillFields')).toBe('namespace app\nfn f() {\n    Point {\n        x: $x,\n    }\n}');
+    expect(fill('namespace app\nfn f() { Point { ¦x: 1.0 } }', 'fillFields')).toBeUndefined();
+  });
+});

@@ -1,6 +1,6 @@
-# Blood Tools
+# Blood Lens
 
-VS Code support for the [Blood programming language](https://github.com/anomalyco/blood). It's an independent project, not an official one.
+See where your [Blood](https://github.com/anomalyco/blood) code spends its time, line by line, and write, test and debug it in VS Code. It's an independent project, not an official one.
 
 It needs VS Code 1.91 or newer. Completion and navigation work on their own. Errors, tests, lint, debugging and profiling use the `blood` command, so [install Blood](https://github.com/anomalyco/blood#get-started) for those.
 
@@ -38,7 +38,7 @@ Nothing is downloaded: the extension uses the `blood` you already have. Until yo
 
 ## Good to know
 
-- Remove other Blood extensions first, such as `anomalyco.blood` and `legacycodehq.blood`. They define the same language, so Blood Tools stays off while one is installed.
+- Remove other Blood extensions first, such as `legacycodehq.blood`. They would answer everything twice, so Blood Lens stays off while one is installed.
 - The profiler needs a run of at least a few hundred milliseconds. A shorter one ends before it can take samples.
 - Completion works out types from declarations and simple expressions. When it can't tell what something is, it offers nothing after the dot.
 

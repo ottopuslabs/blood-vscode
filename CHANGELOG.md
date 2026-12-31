@@ -2,7 +2,7 @@
 
 ## 0.3.0
 
-- The extension is now `ottopuslabs.blood-tools`. Uninstall `anomalyco.blood` before you install this version.
+- The extension is now `ottopuslabs.blood-lens`. Uninstall `anomalyco.blood` before you install this version.
 - Added completion, parameter help, type hints, semantic colors and snippets.
 - Added find references, rename, type definition, implementations and call hierarchy.
 - Added the Testing view, debugging, lint, tasks, and quick fixes for missing `match` arms and fields.

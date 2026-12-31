@@ -15,7 +15,7 @@ import { BloodWorkspace, Edit, Target, qualified } from '../src/lang/workspace';
 const from = path.resolve(process.argv[2] ?? '.');
 const tries = process.argv[3] === 'all' ? Infinity : Number(process.argv[3] ?? 40);
 const blood = process.env.BLOOD_PATH ?? path.join(os.homedir(), '.blood', 'bin', 'blood');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'blood-tools-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'blood-lens-'));
 const root = path.join(temp, path.basename(from));
 fs.cpSync(from, root, { recursive: true, filter: (p) => !/[\\/](?:\.git|node_modules|dist)$/.test(p) });
 

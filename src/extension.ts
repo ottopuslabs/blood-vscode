@@ -20,9 +20,6 @@ const CLIENT_ID = 'blood';
 const CLIENT_NAME = 'Blood Language Server';
 const OUTPUT_CHANNEL_NAME = 'Blood Language Server';
 
-/** They define the same language and the same commands. */
-const OTHER_EXTENSIONS = ['anomalyco.blood', 'legacycodehq.blood'];
-
 let outputChannel: vscode.LogOutputChannel;
 let client: LanguageClient | undefined;
 let clientLifecycle: Promise<void> = Promise.resolve();
@@ -148,9 +145,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   outputChannel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
   context.subscriptions.push(outputChannel);
 
-  const other = OTHER_EXTENSIONS.find((id) => vscode.extensions.getExtension(id));
+  // Two extensions with code for Blood would each start a server and answer everything twice. One with only a grammar is fine.
+  const other = vscode.extensions.all.find(({ id, packageJSON }) => id !== context.extension.id && packageJSON.main &&
+    packageJSON.contributes?.languages?.some?.((l: { id?: string }) => l.id === 'blood'))?.id;
   if (other) {
-    const message = `"${other}" also handles .blood files, so Blood Tools is off. Uninstall "${other}" and reload the window to use Blood Tools.`;
+    const message = `"${other}" also handles .blood files, so Blood Lens is off. Uninstall "${other}" and reload the window to use Blood Lens.`;
     outputChannel.warn(message);
     void vscode.window.showWarningMessage(message, 'Show It').then((choice) => {
       if (choice) {

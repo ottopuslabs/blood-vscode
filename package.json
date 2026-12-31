@@ -1,7 +1,7 @@
 {
-  "name": "blood-tools",
-  "displayName": "Blood Tools",
-  "description": "Blood language support: completion, rename, references, tests, debugging, and a profiler that shows where the time goes, line by line.",
+  "name": "blood-lens",
+  "displayName": "Blood Lens",
+  "description": "See where your Blood code spends its time, line by line. With completion, rename, references, tests and debugging.",
   "version": "0.3.0",
   "publisher": "ottopuslabs",
   "license": "MIT",

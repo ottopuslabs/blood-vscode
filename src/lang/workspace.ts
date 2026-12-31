@@ -372,6 +372,8 @@ export class BloodWorkspace {
     const open = openerOf(tokens, at);
     if (open < 1 || tokens[open].text !== '{' || matchHead(tokens, open) >= 0) return undefined;
     if (tokens[open - 1].text === '=>') return this.expectedType(file, open, namespace);
+    const branch = ifHead(tokens, open);
+    if (branch >= 0) return this.expectedType(file, branch, namespace);
     const root = enclosingDecl(file.parsed, tokens[at].start);
     return root?.kind === 'fn' && root.bodyStart !== undefined && tokenIndexAt(tokens, root.bodyStart) === open ? root.returns : undefined;
   }
@@ -887,6 +889,23 @@ function declaredAt(decl: Decl | undefined, offset: number): Decl | undefined {
     }
   }
   return undefined;
+}
+
+/** The first `if` of the chain that the block at `open` is a branch of, or -1. */
+function ifHead(tokens: Token[], open: number): number {
+  for (;;) {
+    if (tokens[open - 1]?.text === 'else') {
+      open = openerBefore(tokens, open - 2);
+      if (open < 1) return -1;
+      continue;
+    }
+    let j = open - 1;
+    while (j >= 0 && tokens[j].text !== 'if' && !/^[{};]$/.test(tokens[j].text)) j--;
+    if (tokens[j]?.text !== 'if') return -1;
+    if (tokens[j - 1]?.text !== 'else') return j;
+    open = openerBefore(tokens, j - 2);
+    if (open < 1) return -1;
+  }
 }
 
 /** The `match` whose arms open at `open`, or -1. */

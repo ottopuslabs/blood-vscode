@@ -1,0 +1,24 @@
+name: Something doesn't work
+description: Report a problem with Blood Lens
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: A piece of Blood code that shows it
+      render: blood
+  - type: input
+    attributes:
+      label: Versions
+      description: Blood Lens, VS Code, and what `blood --version` prints
+      placeholder: Blood Lens 0.3.0, VS Code 1.107, blood 0.0.28
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Log
+      description: Run "Blood - Show Language Server Log" from the Command Palette
+      render: text

@@ -1,14 +1,23 @@
 {
-  "name": "blood-tools",
-  "displayName": "Blood Tools",
-  "description": "Blood language support: completion, rename, references, tests, debugging, and a profiler that shows where the time goes, line by line.",
+  "name": "blood-lens",
+  "displayName": "Blood Lens",
+  "description": "See where your Blood code spends its time, line by line. With completion, rename, references, tests and debugging.",
   "version": "0.3.0",
-  "publisher": "bgraokmush",
+  "publisher": "ottopuslabs",
   "license": "MIT",
+  "pricing": "Free",
   "icon": "icons/icon.png",
+  "galleryBanner": {
+    "color": "#1c1013",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
-    "url": "https://github.com/bgraokmush/blood-vscode.git"
+    "url": "https://github.com/ottopuslabs/blood-vscode.git"
+  },
+  "homepage": "https://github.com/ottopuslabs/blood-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/ottopuslabs/blood-vscode/issues"
   },
   "engines": {
     "vscode": "^1.91.0"
@@ -23,9 +32,14 @@
   "keywords": [
     "blood",
     "blood-lang",
-    "language-server",
+    "blood language",
     "profiler",
-    "testing"
+    "performance",
+    "benchmark",
+    "debugger",
+    "language-server",
+    "test explorer",
+    "rename"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [

@@ -14,3 +14,7 @@ dist/**/*.map
 **/*.map
 .gitignore
 .DS_Store
+icons/icon.svg
+docs/**
+.github/**
+CONTRIBUTING.md

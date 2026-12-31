@@ -4,12 +4,12 @@
 
 <p align="center"><b>See where your <a href="https://github.com/anomalyco/blood">Blood</a> code spends its time, line by line.</b><br>With completion, rename, references, tests and debugging.</p>
 
-![Clicking Profile above main runs the program, lists the slowest lines, and colors each line by its share of the time](docs/images/profile.gif)
+![Clicking Profile above main colors each line by its share of the time. After an edit, profiling again shows that the program got 14% faster, and on which lines](docs/images/profile.gif)
 
 ## Why Blood Lens
 
 - **The profile is in your code.** Click **Profile** above `main`. Each line gets its measured share of the time, and the slowest are one click away.
-- **See if your change helped.** Edit the code and profile again. Lines that got clearly faster or slower show their time before and after, such as `458 ms → 358 ms`, and new lines show what they cost.
+- **See if your change helped.** Edit the code and profile again. The total shows how much faster or slower it got. Functions and lines that clearly changed show their time before and after, such as `458 ms → 358 ms`, and new lines show what they cost.
 - **Benchmarks remember.** You see the time per iteration, the allocations, and the change from your last run, right above the function.
 - **It works before you install anything else.** Completion for your own code, references, rename and call hierarchy are built in. The extension downloads nothing.
 - **Renames are careful.** When it isn't clear what a use refers to, the rename is tried on a temporary copy, and only goes ahead if that still compiles. We tested this by renaming all 2,464 names in a real package, one at a time. None of the renames it made broke the build. It declined 56 and said why.

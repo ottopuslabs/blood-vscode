@@ -1,0 +1,108 @@
+{
+  "name": "blood",
+  "displayName": "Blood",
+  "description": "Blood language support: TextMate syntax highlighting, language server (diagnostics, hover, definitions, symbols), icons and breakpoints.",
+  "version": "0.2.0",
+  "publisher": "anomalyco",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "blood",
+    "blood-lang",
+    "syntax-highlighting",
+    "language-server",
+    "lsp"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:blood",
+    "workspaceContains:**/package.blood"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "blood",
+        "aliases": [
+          "Blood"
+        ],
+        "extensions": [
+          ".blood"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/blood-light.svg",
+          "dark": "./icons/blood-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "blood",
+        "scopeName": "source.blood",
+        "path": "./blood.tmLanguage.json"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "blood"
+      }
+    ],
+    "commands": [
+      {
+        "command": "blood.restartLanguageServer",
+        "title": "Blood: Restart Language Server"
+      },
+      {
+        "command": "blood.showLanguageServerLog",
+        "title": "Blood: Show Language Server Log"
+      }
+    ],
+    "configuration": {
+      "title": "Blood",
+      "properties": {
+        "blood.languageServer.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the Blood language server (blood lsp) for .blood files."
+        },
+        "blood.languageServer.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Path to the `blood` executable used for `blood lsp`. Leave empty to auto-detect (searches `~/.blood/bin/blood`, `PATH`, and common install locations)."
+        },
+        "blood.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace communication with the Blood language server in the Blood Language Server output channel."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "package": "bun run build && bunx @vscode/vsce package --no-dependencies",
+    "test:lsp": "node scripts/lsp-smoke.mjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.91.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}

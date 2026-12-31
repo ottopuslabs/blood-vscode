@@ -9,6 +9,7 @@
 ## Why Blood Lens
 
 - **The profile is in your code.** Click **Profile** above `main`. Each line gets its measured share of the time, and the slowest are one click away.
+- **See if your change helped.** Edit the code and profile again. Lines that got clearly faster or slower show their time before and after, such as `430 ms → 79 ms`, and new lines show what they cost.
 - **Benchmarks remember.** You see the time per iteration, the allocations, and the change from your last run, right above the function.
 - **It works before you install anything else.** Completion for your own code, references, rename and call hierarchy are built in. The extension downloads nothing.
 - **Renames are careful.** When it isn't clear what a use refers to, the rename is tried on a temporary copy, and only goes ahead if that still compiles. We tested this by renaming all 2,464 names in a real package, one at a time. None of the renames it made broke the build. It declined 56 and said why.
@@ -37,7 +38,7 @@ It needs VS Code 1.91 or newer. Blood Lens is an independent project, not an off
 - Rename a local, function, type, field, variant or constant in every file.
 
 **Measure**
-- **Blood: Profile Program** runs your program and colors each line by how much of the time it took.
+- **Blood: Profile Program** runs your program and colors each line by how much of the time it took. After an edit, the next profile with the same arguments is compared with the one before it.
 - **Run benchmark** above a `bench_*` function shows the time per iteration, the allocations, and the change from your last run.
 
 **Test and debug**
@@ -61,6 +62,7 @@ The extension uses the `blood` you already have. Until you trust a workspace, it
 
 - Remove other Blood extensions first, such as `legacycodehq.blood`. They would answer everything twice, so Blood Lens stays off while one is installed.
 - The profiler needs a run of at least a few hundred milliseconds. A shorter one ends before it can take samples.
+- Times on a line are estimates from samples. The comparison covers your package's own files, and leaves out differences that chance could explain.
 - If a small program shows all its time on one line, the compiler may have inlined your functions into `main`. Put `@inline(never)` on the ones you want to see separately, as the program in the picture does.
 - Completion works out types from declarations and simple expressions. When it can't tell what something is, it offers nothing after the dot.
 

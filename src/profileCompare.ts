@@ -3,7 +3,8 @@
 export interface HotLine { fn_name: string; file: string; line: number; samples: number; self_pct: number }
 /** Time is an estimate: the share of the samples, times how long the program ran. */
 export interface Cost { ms: number; samples: number }
-export interface Change { before: number; after: number }
+/** In milliseconds. A line that's new has no time before. */
+export interface Change { before?: number; after: number }
 export interface Run {
   wallMs: number;
   /** The time of one sample. */
@@ -11,6 +12,8 @@ export interface Run {
   /** By absolute file, then by 1-based line. */
   lines: Map<string, Map<number, Cost>>;
   functions: Map<string, Cost>;
+  /** The functions that have samples in the package's own files, with the lines as `file:line`. */
+  own: Map<string, Set<string>>;
   /** The package's own files as they were, by absolute path. */
   sources: Map<string, string>;
 }
@@ -21,7 +24,7 @@ export interface Comparison {
 }
 
 export function toRun(hot: HotLine[], totalSamples: number, wallMs: number, sources: Map<string, string>, absolute: (file: string) => string): Run {
-  const run: Run = { wallMs, sampleMs: wallMs / Math.max(1, totalSamples), lines: new Map(), functions: new Map(), sources };
+  const run: Run = { wallMs, sampleMs: wallMs / Math.max(1, totalSamples), lines: new Map(), functions: new Map(), own: new Map(), sources };
   const add = <K>(map: Map<K, Cost>, key: K, samples: number) => {
     const cost = map.get(key) ?? { ms: 0, samples: 0 };
     cost.samples += samples;
@@ -34,6 +37,7 @@ export function toRun(hot: HotLine[], totalSamples: number, wallMs: number, sour
     const file = absolute(l.file);
     if (!run.lines.has(file)) run.lines.set(file, new Map());
     add(run.lines.get(file)!, l.line, l.samples);
+    if (sources.has(file)) run.own.set(l.fn_name, (run.own.get(l.fn_name) ?? new Set()).add(`${file}:${l.line}`));
   }
   return run;
 }
@@ -46,33 +50,43 @@ export function sameSources(a: Map<string, string>, b: Map<string, string>): boo
  * A change worth showing. A count of n samples is off by about the square root of n, so a few samples more or less
  * mean nothing, and neither does a small change in speed: the computer is never equally busy twice.
  */
-function change(before: Cost | undefined, after: Cost | undefined, a: Run, b: Run): Change | undefined {
+function change(before: Cost | undefined, after: Cost | undefined, a: Run, b: Run): Required<Change> | undefined {
   const was = before?.ms ?? 0, is = after?.ms ?? 0;
   const noise = Math.hypot(Math.sqrt(Math.max(1, before?.samples ?? 0)) * a.sampleMs, Math.sqrt(Math.max(1, after?.samples ?? 0)) * b.sampleMs);
   const by = Math.abs(is - was);
   return by > 3 * noise && by >= 0.1 * Math.max(was, is) ? { before: was, after: is } : undefined;
 }
 
+/**
+ * Compares the package's own code: only that is yours to change, and elsewhere two runs of the same program already differ.
+ * Samples also wander between neighboring lines, so a line counts only when its whole function changed in the same direction.
+ */
 export function compare(before: Run, after: Run): Comparison {
   const out: Comparison = { lines: new Map(), functions: [] };
-  for (const file of new Set([...before.lines.keys(), ...after.lines.keys()])) {
+  const faster = new Set<string>(), slower = new Set<string>();
+  for (const name of new Set([...before.own.keys(), ...after.own.keys()])) {
+    const c = change(before.functions.get(name), after.functions.get(name), before, after);
+    if (!c) continue;
+    out.functions.push({ name, change: c });
+    for (const at of before.own.get(name) ?? []) (c.after < c.before ? faster : slower).add(`old ${at}`);
+    for (const at of after.own.get(name) ?? []) (c.after < c.before ? faster : slower).add(`new ${at}`);
+  }
+  out.functions.sort((x, y) => Math.abs(y.change.after - y.change.before!) - Math.abs(x.change.after - x.change.before!));
+
+  for (const [file, text] of after.sources) {
     const old = before.lines.get(file), now = after.lines.get(file);
-    const a = before.sources.get(file), b = after.sources.get(file);
-    const cameFrom = a === undefined || b === undefined || a === b ? undefined : matchLines(a, b);
+    const source = before.sources.get(file);
+    if (source === undefined || (!old && !now)) continue;
+    const cameFrom = matchLines(source, text);
     const changes = new Map<number, Change>();
-    // Without both texts, such as in the standard library, a line is itself.
-    const pairs = cameFrom ?? new Map([...old?.keys() ?? [], ...now?.keys() ?? []].map((l) => [l, l]));
-    for (const [line, from] of pairs) {
+    for (const [line, from] of cameFrom) {
       const c = change(old?.get(from), now?.get(line), before, after);
-      if (c) changes.set(line, c);
+      const same = c && (c.after < c.before ? faster : slower);
+      if (c && (same!.has(`old ${file}:${from}`) || same!.has(`new ${file}:${line}`))) changes.set(line, c);
     }
+    for (const [line, cost] of now ?? []) if (!cameFrom.has(line)) changes.set(line, { after: cost.ms });
     if (changes.size) out.lines.set(file, changes);
   }
-  for (const name of new Set([...before.functions.keys(), ...after.functions.keys()])) {
-    const c = change(before.functions.get(name), after.functions.get(name), before, after);
-    if (c) out.functions.push({ name, change: c });
-  }
-  out.functions.sort((x, y) => Math.abs(y.change.after - y.change.before) - Math.abs(x.change.after - x.change.before));
   return out;
 }
 

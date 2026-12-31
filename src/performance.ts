@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { qualified } from './lang/workspace';
-import { LanguageIndex } from './languageIndex';
+import { LanguageIndex, isLibraryPath } from './languageIndex';
 import { Change, Comparison, HotLine, Run, compare, sameSources, toRun } from './profileCompare';
 import { Positions, SELECTOR } from './providers';
 import { packageRoot, reportError, runBloodJson } from './toolchain';
@@ -41,6 +41,7 @@ function three(n: number): string {
 
 /** Such as `430 ms → 166 ms`. */
 function fromTo({ before, after }: Change): string {
+  if (before === undefined) return `new, ${duration(after * 1e6)}`;
   return `${duration(before * 1e6)} → ${duration(after * 1e6)}`;
 }
 
@@ -88,6 +89,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
   // A line that got so much faster that it isn't hot any more.
   const cooled = vscode.window.createTextEditorDecorationType({ after: { margin: '0 0 0 3em' } });
   const FASTER = new vscode.ThemeColor('charts.green'), SLOWER = new vscode.ThemeColor('charts.red');
+  const colorOf = ({ before, after }: Change) => before === undefined ? undefined : after < before ? FASTER : SLOWER;
   let heat = new Map<string, Map<number, { percent: number; names: Set<string> }>>();
   let comparison: Comparison | undefined;
   /** By program and arguments: the last run, and the last one of different code. */
@@ -106,15 +108,16 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       const step = STEPS.filter((s) => percent >= s).length - 1;
       if (step < 0 || line > editor.document.lineCount) continue;
       const change = changes?.get(line);
+      const color = change && colorOf(change);
       groups[step].push({
         range: editor.document.lineAt(line - 1).range,
         hoverMessage: `${percent.toFixed(1)}% of the time was spent on this line, in ${[...names].map((n) => `\`${n}\``).join(', ')}${change ? `\n\nSince your last change: ${fromTo(change)}` : ''}`,
-        renderOptions: { after: { contentText: `${percent.toFixed(1)}%${change ? ` · ${fromTo(change)}` : ''}`, ...change && { color: change.after < change.before ? FASTER : SLOWER } } },
+        renderOptions: { after: { contentText: `${percent.toFixed(1)}%${change ? ` · ${fromTo(change)}` : ''}`, ...color && { color } } },
       });
     }
     for (const [line, change] of changes ?? []) {
-      if ((lines?.get(line)?.percent ?? 0) >= STEPS[0] || line > editor.document.lineCount) continue;
-      cold.push({ range: editor.document.lineAt(line - 1).range, renderOptions: { after: { contentText: fromTo(change), color: change.after < change.before ? FASTER : SLOWER } } });
+      if (change.before === undefined || (lines?.get(line)?.percent ?? 0) >= STEPS[0] || line > editor.document.lineCount) continue;
+      cold.push({ range: editor.document.lineAt(line - 1).range, renderOptions: { after: { contentText: fromTo(change), color: colorOf(change) } } });
     }
     editor.setDecorations(cooled, cold);
     decorations.forEach((d, i) => editor.setDecorations(d, groups[i]));
@@ -154,7 +157,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       .map((f) => [realPath(vscode.Uri.parse(f.id).fsPath), f.parsed.source]));
     const report = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Profiling ${entry}`, cancellable: true },
-      (_, token) => runBloodJson<ProfileReport>(['profile', entry!, '--lines', '--no-checksum', '--json', '--', ...splitArgs(args)], cwd, token));
+      (_, token) => runBloodJson<ProfileReport>(['profile', entry!, '--lines', '--limit', '1000', '--no-checksum', '--json', '--', ...splitArgs(args)], cwd, token));
     // Blood 0.0.28 answers `sample_failed` when the program ends before the sampler gets hold of it.
     const tooShort = report.failure?.verdict === 'sample_failed';
     if (!report.ok && !tooShort) throw new Error(report.failure?.reason ?? report.message ?? report.error ?? 'Blood could not profile this program.');
@@ -194,13 +197,13 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       label: `${h.percent.toFixed(1)}%`, description: `${path.relative(realPath(cwd), file)}:${line}`, detail: [...h.names].join(', '), file, line, percent: h.percent,
     }))).sort((a, b) => b.percent - a.percent);
     // Your own lines come first: those are the ones you can change.
-    const isOwn = (p: Pick) => !path.relative(realPath(cwd), p.file).startsWith('..') && fs.existsSync(p.file);
+    const isOwn = (p: Pick) => !path.relative(realPath(cwd), p.file).startsWith('..') && !isLibraryPath(vscode.Uri.file(p.file).path) && fs.existsSync(p.file);
     const group = (label: string, list: Pick[]): Pick[] => list.length
       ? [{ label: `${label}: ${list.reduce((sum, p) => sum + p.percent, 0).toFixed(0)}%`, kind: vscode.QuickPickItemKind.Separator, file: '', line: 0, percent: 0 }, ...list.slice(0, 50)] : [];
     const functions = comparison?.functions.slice(0, 10).map(({ name, change }): Pick => {
       const hottest = rows.find((r) => heat.get(r.file)?.get(r.line)?.names.has(name));
       return {
-        label: `$(${change.after < change.before ? 'arrow-down' : 'arrow-up'}) ${fromTo(change)}`, description: name,
+        label: `$(${change.after < change.before! ? 'arrow-down' : 'arrow-up'}) ${fromTo(change)}`, description: name,
         file: hottest?.file ?? '', line: hottest?.line ?? 0, percent: 0,
       };
     }) ?? [];

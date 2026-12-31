@@ -28,24 +28,35 @@ describe('matching lines', () => {
 describe('comparing profiles', () => {
   test('compares time, not shares', () => {
     // Line 1 got faster, so line 2 has a larger share of a shorter run and takes as long as before.
-    const got = compare(run('a\nb', 1000, [[1, 600], [2, 400]]), run('a\nb ', 500, [[1, 200], [2, 800]]));
+    const got = compare(run('a\nb', 1000, [[1, 600], [2, 400, 'app.g']]), run('a\nb ', 500, [[1, 200], [2, 800, 'app.g']]));
     expect([...got.lines.get('/p/a.blood')!]).toEqual([[1, { before: 600, after: 100 }]]);
   });
   test('ignores differences that sampling alone explains', () => {
     const got = compare(run('a\nb', 1000, [[1, 500], [2, 12]]), run('a\nb ', 1000, [[1, 540], [2, 5]]));
     expect(got).toEqual({ lines: new Map(), functions: [] });
   });
-  test('follows a line that moved, and counts a new line only for its function', () => {
+  test('follows a line that moved, and marks a new one', () => {
     const got = compare(run('a\nhot\nz', 1000, [[2, 800]]), run('top\na\nhot\nz', 1000, [[3, 300], [1, 400, 'app.g']]));
-    expect([...got.lines.get('/p/a.blood')!]).toEqual([[3, { before: 800, after: 300 }]]);
+    expect([...got.lines.get('/p/a.blood')!]).toEqual([[3, { before: 800, after: 300 }], [1, { after: 400 }]]);
     expect(got.functions).toEqual([
       { name: 'app.f', change: { before: 800, after: 300 } },
       { name: 'app.g', change: { before: 0, after: 400 } },
     ]);
   });
   test('shows a line that no longer takes time', () => {
-    const got = compare(run('a\nb', 1000, [[1, 300], [2, 700]]), run('a\nb ', 700, [[2, 1000]]));
+    const got = compare(run('a\nb', 1000, [[1, 300], [2, 700]]), run('a\nb ', 680, [[2, 1000]]));
     expect([...got.lines.get('/p/a.blood')!]).toEqual([[1, { before: 300, after: 0 }]]);
+  });
+  test('ignores samples that wander between lines of one function', () => {
+    // Seen with Blood 0.0.28: the same program, and the samples of one line are on another in the next run.
+    expect(compare(run('a\nb', 1000, [[1, 70], [2, 0]]), run('a\nb ', 1000, [[1, 0], [2, 70]])).lines.size).toBe(0);
+    // A line can't have got faster by losing its samples to a new one in a slower function.
+    const got = compare(run('a\nb', 1000, [[1, 500], [2, 120]]), run('a\nb\nc', 2000, [[1, 500], [3, 300]]));
+    expect([...got.lines.get('/p/a.blood')!]).toEqual([[1, { before: 500, after: 1000 }], [3, { after: 600 }]]);
+  });
+  test('leaves out dependencies and the standard library', () => {
+    const lib = (samples: number) => toRun([{ fn_name: 'std.x', file: 'std/x.blood', line: 3, samples, self_pct: 0 }], 1000, 1000, new Map([['/p/a.blood', '']]), (f) => `/p/${f}`);
+    expect(compare(lib(800), lib(100))).toEqual({ lines: new Map(), functions: [] });
   });
   test('adds up inlined copies of a line', () => {
     expect(run('a', 1000, [[1, 100], [1, 200, 'app.g']]).lines.get('/p/a.blood')!.get(1)).toEqual({ ms: 300, samples: 300 });

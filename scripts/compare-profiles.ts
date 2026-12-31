@@ -15,19 +15,19 @@ const root = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bl
 fs.cpSync(from, root, { recursive: true, filter: (p) => !/[\\/](?:\.git|node_modules)$/.test(p) });
 
 function profile(): Run {
-  const r = spawnSync(blood, ['profile', entry, '--lines', '--no-checksum', '--json', '--', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+  const r = spawnSync(blood, ['profile', entry, '--lines', '--limit', '1000', '--no-checksum', '--json', '--', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
   const report = JSON.parse(r.stdout);
   if (!report.samples?.hot_lines.length) throw new Error(`No samples: ${r.stdout.slice(0, 600)} ${r.stderr.slice(0, 600)}`);
   const hot = report.samples.hot_lines;
   const listed = hot.reduce((n: number, l: { samples: number }) => n + l.samples, 0);
   console.log(`  ${report.summary.wall_ms} ms, ${listed} of ${report.samples.total_samples} samples on ${hot.length} lines, the smallest has ${hot.at(-1).samples}`);
-  const own = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.blood')).map((f) => path.join(root, f));
+  const own = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.blood') && !f.split(path.sep).includes('.blood')).map((f) => path.join(root, f));
   return toRun(hot, report.samples.total_samples, report.summary.wall_ms, new Map(own.map((f) => [f, fs.readFileSync(f, 'utf8')])), (f) => path.resolve(root, f));
 }
 function show(title: string, a: Run, b: Run): void {
   const { lines, functions } = compare(a, b);
   console.log(`${title}: ${a.wallMs} -> ${b.wallMs} ms`);
-  const ms = (c: { before: number; after: number }) => `${c.before.toFixed(1)} -> ${c.after.toFixed(1)} ms`;
+  const ms = (c: { before?: number; after: number }) => `${c.before?.toFixed(1) ?? 'new'} -> ${c.after.toFixed(1)} ms`;
   for (const [f, changes] of lines) for (const [line, c] of changes) console.log(`  line ${path.relative(root, f)}:${line} ${ms(c)}`);
   for (const f of functions) console.log(`  fn ${f.name} ${ms(f.change)}`);
 }

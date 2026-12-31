@@ -2,7 +2,7 @@
   "name": "blood-lens",
   "displayName": "Blood Lens",
   "description": "See where your Blood code spends its time, line by line. With completion, rename, references, tests and debugging.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "ottopuslabs",
   "license": "MIT",
   "pricing": "Free",

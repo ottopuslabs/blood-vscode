@@ -9,10 +9,12 @@
 ## Why Blood Lens
 
 - **The profile is in your code.** Click **Profile** above `main`. Each line gets its measured share of the time, and the slowest are one click away.
-- **See if your change helped.** Edit the code and profile again. Lines that got clearly faster or slower show their time before and after, such as `430 ms → 79 ms`, and new lines show what they cost.
+- **See if your change helped.** Edit the code and profile again. Lines that got clearly faster or slower show their time before and after, such as `458 ms → 358 ms`, and new lines show what they cost.
 - **Benchmarks remember.** You see the time per iteration, the allocations, and the change from your last run, right above the function.
 - **It works before you install anything else.** Completion for your own code, references, rename and call hierarchy are built in. The extension downloads nothing.
 - **Renames are careful.** When it isn't clear what a use refers to, the rename is tried on a temporary copy, and only goes ahead if that still compiles. We tested this by renaming all 2,464 names in a real package, one at a time. None of the renames it made broke the build. It declined 56 and said why.
+
+![After an edit, two lines of a function show in green that they got faster, one from 458 to 358 ms](docs/images/compare.png)
 
 ![The result above a benchmark: 476 ns per iteration, 1.3% less than the last run, 0 allocations](docs/images/benchmark.png)
 

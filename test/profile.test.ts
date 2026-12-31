@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { HotLine, compare, matchLines, sameSources, toRun } from '../src/profileCompare';
+import { HotLine, comparable, compare, matchLines, sameSources, toRun } from '../src/profileCompare';
 
 const run = (source: string, wallMs: number, hot: [line: number, samples: number, fn?: string][], total = 1000) => toRun(
   hot.map(([line, samples, fn = 'app.f']): HotLine => ({ fn_name: fn, file: 'a.blood', line, samples, self_pct: samples / total * 100 })),
@@ -53,6 +53,16 @@ describe('comparing profiles', () => {
     // A line can't have got faster by losing its samples to a new one in a slower function.
     const got = compare(run('a\nb', 1000, [[1, 500], [2, 120]]), run('a\nb\nc', 2000, [[1, 500], [3, 300]]));
     expect([...got.lines.get('/p/a.blood')!]).toEqual([[1, { before: 500, after: 1000 }], [3, { after: 600 }]]);
+  });
+  test('notices when the run with the samples was disturbed', () => {
+    // Pairs that Blood 0.0.28 measured for one demo program.
+    const at = (wallMs: number, total: number) => run('a', wallMs, [[1, 100]], total);
+    expect(comparable(at(1377.2, 1143), at(1401.8, 1689))).toBe(false);
+    expect(comparable(at(1401.8, 1689), at(1404.2, 1167))).toBe(false);
+    expect(comparable(at(1407.1, 1200), at(1203.4, 1011))).toBe(true);
+    expect(comparable(at(1386.5, 1172), at(288.1, 171))).toBe(true);
+    expect(comparable(at(1377.2, 1154), at(3303.6, 2874))).toBe(true);
+    expect(comparable(at(2292.4, 1873), at(2482, 2026))).toBe(true);
   });
   test('leaves out dependencies and the standard library', () => {
     const lib = (samples: number) => toRun([{ fn_name: 'std.x', file: 'std/x.blood', line: 3, samples, self_pct: 0 }], 1000, 1000, new Map([['/p/a.blood', '']]), (f) => `/p/${f}`);

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { Run, compare, toRun } from '../src/profileCompare';
+import { Run, comparable, compare, toRun } from '../src/profileCompare';
 
 const [from, entry, file, text, replacement, ...args] = process.argv.slice(2);
 const blood = process.env.BLOOD_PATH ?? path.join(os.homedir(), '.blood', 'bin', 'blood');
@@ -25,8 +25,10 @@ function profile(): Run {
   return toRun(hot, report.samples.total_samples, report.summary.wall_ms, new Map(own.map((f) => [f, fs.readFileSync(f, 'utf8')])), (f) => path.resolve(root, f));
 }
 function show(title: string, a: Run, b: Run): void {
+  const ok = comparable(a, b);
+  console.log(`${title}: ${a.wallMs} -> ${b.wallMs} ms${ok ? '' : ', not comparable'}`);
+  if (!ok) return;
   const { lines, functions } = compare(a, b);
-  console.log(`${title}: ${a.wallMs} -> ${b.wallMs} ms`);
   const ms = (c: { before?: number; after: number }) => `${c.before?.toFixed(1) ?? 'new'} -> ${c.after.toFixed(1)} ms`;
   for (const [f, changes] of lines) for (const [line, c] of changes) console.log(`  line ${path.relative(root, f)}:${line} ${ms(c)}`);
   for (const f of functions) console.log(`  fn ${f.name} ${ms(f.change)}`);

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { qualified } from './lang/workspace';
 import { LanguageIndex, isLibraryPath } from './languageIndex';
-import { Change, Comparison, HotLine, Run, compare, sameSources, toRun } from './profileCompare';
+import { Change, Comparison, HotLine, Run, comparable, compare, sameSources, toRun } from './profileCompare';
 import { Positions, SELECTOR } from './providers';
 import { packageRoot, reportError, runBloodJson } from './toolchain';
 
@@ -169,7 +169,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     heat = heatByLine(report.samples.hot_lines, realPath(cwd));
     const ms = report.summary?.wall_ms;
     comparison = undefined;
-    let total = '';
+    let total = '', placeHolder: string | undefined;
     if (ms) {
       const run = toRun(report.samples.hot_lines, report.samples.total_samples, ms, sources, (f) => path.resolve(realPath(cwd), f));
       const key = JSON.stringify([root, entry, splitArgs(args)]);
@@ -178,7 +178,8 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       const before = known && (sameSources(known.last.sources, sources) ? known.before : known.last);
       runs.set(key, { last: run, before });
       if (before) {
-        comparison = compare(before, run);
+        if (comparable(before, run)) comparison = compare(before, run);
+        else placeHolder = 'One of the two runs was disturbed, so their lines aren\'t compared. Profile again to retry.';
         total = ` (${percentChange(before.wallMs, ms)})`;
       }
     }
@@ -209,7 +210,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     }) ?? [];
     const changed: Pick[] = functions.length
       ? [{ label: 'Since your last change', kind: vscode.QuickPickItemKind.Separator, file: '', line: 0, percent: 0 }, ...functions] : [];
-    const go = await vscode.window.showQuickPick([...changed, ...group('This package', rows.filter(isOwn)), ...group('Dependencies and standard library', rows.filter((p) => !isOwn(p)))], { title: `Where the time went${total}`, matchOnDescription: true, matchOnDetail: true });
+    const go = await vscode.window.showQuickPick([...changed, ...group('This package', rows.filter(isOwn)), ...group('Dependencies and standard library', rows.filter((p) => !isOwn(p)))], { title: `Where the time went${total}`, placeHolder, matchOnDescription: true, matchOnDetail: true });
     if (go && !go.file) return;
     if (go && !fs.existsSync(go.file)) {
       void vscode.window.showInformationMessage(`${go.description} is part of the standard library, so there is no file to open here.`);

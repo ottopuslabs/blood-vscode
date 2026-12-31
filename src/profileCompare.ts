@@ -6,7 +6,9 @@ export interface Cost { ms: number; samples: number }
 /** In milliseconds. A line that's new has no time before. */
 export interface Change { before?: number; after: number }
 export interface Run {
+  /** Blood times the program in other runs than the one it takes samples in. */
   wallMs: number;
+  totalSamples: number;
   /** The time of one sample. */
   sampleMs: number;
   /** By absolute file, then by 1-based line. */
@@ -24,7 +26,7 @@ export interface Comparison {
 }
 
 export function toRun(hot: HotLine[], totalSamples: number, wallMs: number, sources: Map<string, string>, absolute: (file: string) => string): Run {
-  const run: Run = { wallMs, sampleMs: wallMs / Math.max(1, totalSamples), lines: new Map(), functions: new Map(), own: new Map(), sources };
+  const run: Run = { wallMs, totalSamples, sampleMs: wallMs / Math.max(1, totalSamples), lines: new Map(), functions: new Map(), own: new Map(), sources };
   const add = <K>(map: Map<K, Cost>, key: K, samples: number) => {
     const cost = map.get(key) ?? { ms: 0, samples: 0 };
     cost.samples += samples;
@@ -55,6 +57,17 @@ function change(before: Cost | undefined, after: Cost | undefined, a: Run, b: Ru
   const noise = Math.hypot(Math.sqrt(Math.max(1, before?.samples ?? 0)) * a.sampleMs, Math.sqrt(Math.max(1, after?.samples ?? 0)) * b.sampleMs);
   const by = Math.abs(is - was);
   return by > 3 * noise && by >= 0.1 * Math.max(was, is) ? { before: was, after: is } : undefined;
+}
+
+/**
+ * Whether the run with the samples was as fast as the timed ones, in both profiles alike. Now and then the computer is busy
+ * just then, which shows as far too many samples for the time, and spreads them differently over the lines.
+ */
+export function comparable(a: Run, b: Run): boolean {
+  // Blood 0.0.28 starts sampling about 100 ms into the program, which matters for short ones.
+  const rate = (r: Run) => r.totalSamples / Math.max(r.wallMs - 100, r.wallMs / 2);
+  const ratio = rate(a) / rate(b);
+  return ratio < 1.2 && ratio > 1 / 1.2;
 }
 
 /**

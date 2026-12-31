@@ -124,6 +124,14 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     await main.save();
   },
   async 'keeps the profiles, and picks up one that an agent made'() {
+    // Pick the older profile: the latest one is compared with it.
+    let done = false;
+    void command('blood.profileHistory').then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 1000));
+    await command('workbench.action.quickOpenSelectNext');
+    await until('a line from the history', async () => { await command('workbench.action.acceptSelectedQuickOpenItem'); return done; });
+    assert.equal(path.basename(vscode.window.activeTextEditor!.document.uri.fsPath), 'main.blood');
+
     const folder = path.join(process.env.BLOOD_TEST_DATA!, 'User', 'globalStorage', 'ottopuslabs.blood-lens', 'history');
     const files = () => fs.readdirSync(folder).filter((f) => f.endsWith('.json.gz'));
     assert.equal(files().filter((f) => f.includes('-you-')).length, 3, 'two profiles and a benchmark');

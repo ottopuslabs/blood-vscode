@@ -41,6 +41,11 @@ export class History {
     return this.profiles(record.root).find((r) => r.at < record.at && sameProgram(r, record) && !sameCode(r, record));
   }
 
+  /** The last profile of exactly the same thing. */
+  same(record: ProfileRecord): ProfileRecord | undefined {
+    return this.profiles(record.root).find((r) => r.at < record.at && sameProgram(r, record) && sameCode(r, record));
+  }
+
   /** The last profile of the same program with the same arguments. */
   latest(record: ProfileRecord): ProfileRecord {
     return this.profiles(record.root).find((r) => sameProgram(r, record)) ?? record;

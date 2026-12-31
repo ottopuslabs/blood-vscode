@@ -57,11 +57,12 @@ test('profiles, and compares after a change', async () => {
   expect(first.text).toContain('3 allocations, 96 B  app.main');
 
   const same = await call('profile_program', { package: path.join(root, 'main.blood'), entry: 'app.main' });
-  expect(same.text).toContain('starting point');
+  expect(same.text).toContain('the code is the same as in the profile from just now, which took 1.02 s');
 
   fs.appendFileSync(path.join(root, 'main.blood'), '// faster\n');
   const second = await call('profile_program', { package: root, entry: 'app.main' });
   expect(second.text).toContain('Verdict: FASTER. 1.02 s → 562 ms (-45%)');
+  expect(second.text).toContain('In total: 1,005 → 5 allocations, 64.2 kB → 160 B.');
   expect(second.text).toContain('1,000 → 0 allocations, 64.0 kB → 0 B  math.blood:3');
   expect(second.text).toMatch(/398 ms → 72\.8 ms {2}app\.width/);
 

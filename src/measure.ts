@@ -285,6 +285,18 @@ export function counted({ count, bytes }: Allocs): string {
 export function allocsFromTo(before: Allocs, after: Allocs): string {
   return `${before.count.toLocaleString('en-US')} → ${after.count.toLocaleString('en-US')} allocations, ${byteSize(before.bytes)} → ${byteSize(after.bytes)}`;
 }
+/** For beside a line of code, where there is little room. */
+export function shortAllocs({ allocs, allocsBefore }: { allocs?: Allocs; allocsBefore?: Allocs }): string | undefined {
+  return allocs && (allocsBefore ? allocsFromTo(allocsBefore, allocs) : counted(allocs)).replace(/allocation(s?)/, 'alloc$1');
+}
+/** Such as `(-14%)`, and never a number that chance could explain. */
+export function totalChange(before: ProfileRecord | undefined, after: ProfileRecord): string {
+  if (!before?.wallMs || !after.wallMs) return '';
+  return profileVerdict(before, after) === 'unclear' ? ' (about the same)' : ` (${percentChange(before.wallMs, after.wallMs)})`;
+}
+export function heapChanged(before: ProfileRecord | undefined, after: ProfileRecord): boolean {
+  return !!before?.heap && !!after.heap && allocsChanged(before.heap, after.heap);
+}
 /** Such as `430 ms → 166 ms`. */
 export function fromTo({ before, after }: Change): string {
   if (before === undefined) return `new, ${duration(after * 1e6)}`;

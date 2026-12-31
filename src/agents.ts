@@ -6,6 +6,21 @@ import { configuredBloodPath, findBlood, reportError } from './toolchain';
 
 interface Server { command: string; args: string[]; env: Record<string, string> }
 
+/** Text that arrives before the shell's prompt shows up twice. Not every shell says when it's ready. */
+function ready(terminal: vscode.Terminal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      listener?.dispose();
+      resolve();
+    };
+    const timer = setTimeout(done, 4000);
+    const listener = vscode.window.onDidChangeTerminalShellIntegration?.((e) => {
+      if (e.terminal === terminal) setTimeout(done, 300);
+    });
+  });
+}
+
 /** Offers the measurements to coding agents, through the server in mcp.ts. */
 export function registerAgents(context: vscode.ExtensionContext, history: History): vscode.Disposable {
   const bundled = path.join(context.extensionPath, 'dist', 'mcp.js');
@@ -39,6 +54,7 @@ export function registerAgents(context: vscode.ExtensionContext, history: Histor
       const quote = (s: string) => `'${s.replace(/'/g, process.platform === 'win32' ? '\'\'' : '\'\\\'\'')}'`;
       const terminal = vscode.window.createTerminal('Connect Claude Code');
       terminal.show();
+      await ready(terminal);
       terminal.sendText(['claude mcp add --scope user blood-lens', ...Object.entries(env).map(([k, v]) => `-e ${quote(`${k}=${v}`)}`), '--', ...[command, ...args].map(quote)].join(' '), false);
       return;
     }

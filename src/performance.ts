@@ -6,7 +6,7 @@ import { qualified } from './lang/workspace';
 import { LanguageIndex, isLibraryPath } from './languageIndex';
 import {
   Allocs, BenchReport, LineView, ProfileRecord, ProfileReport, ProfileView, ago, allocsFromTo, counted, duration, fromTo, ownSources, percentChange,
-  profileCommand, readBench, readProfile, realPath, view as viewOf,
+  heapChanged, profileCommand, readBench, readProfile, realPath, shortAllocs, totalChange, view as viewOf,
 } from './measure';
 import { Change } from './profileCompare';
 import { Positions, SELECTOR } from './providers';
@@ -54,7 +54,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       const step = STEPS.filter((s) => l.percent >= s).length - 1;
       if (line > editor.document.lineCount) continue;
       const time = l.time && (step >= 0 || l.time.before !== undefined) ? fromTo(l.time) : undefined;
-      const parts = [step >= 0 ? `${l.percent.toFixed(1)}%` : undefined, time, memory(l)].filter((p) => p !== undefined);
+      const parts = [step >= 0 ? `${l.percent.toFixed(1)}%` : undefined, time, shortAllocs(l)].filter((p) => p !== undefined);
       if (!parts.length) continue;
       const color = colorOf(l);
       const hover = [
@@ -78,11 +78,10 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     paintAll();
   };
 
-  const totalChange = ({ record, before }: ProfileView) => before?.wallMs && record.wallMs ? ` (${percentChange(before.wallMs, record.wallMs)})` : '';
   const show = (view: ProfileView) => {
     shown = view;
     const { record, before } = view;
-    status.text = `$(flame) ${record.wallMs ? duration(record.wallMs * 1e6) : 'Profile'}${totalChange(view)}${record.heap ? ` · ${counted(record.heap)}` : ''}`;
+    status.text = `$(flame) ${record.wallMs ? duration(record.wallMs * 1e6) : 'Profile'}${totalChange(before, record)}${record.heap ? ` · ${counted(record.heap)}` : ''}`;
     status.tooltip = `${[record.entry, ...record.args].join(' ')}, profiled ${ago(record.at)}${record.by === 'agent' ? ' by an agent' : ''}${before ? `, compared with ${ago(before.at)}` : ''}. Click to clear.`;
     status.show();
     paintAll();
@@ -91,7 +90,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
   /** The lines and functions of a profile, to jump to. */
   const listLines = async (view: ProfileView) => {
     const { record, before } = view;
-    const root = record.root, title = totalChange(view);
+    const root = record.root, title = totalChange(before, record);
     interface Pick extends vscode.QuickPickItem { file: string; line: number }
     const all = [...view.lines].flatMap(([file, lines]) => [...lines].map(([line, l]) => ({ file, line, l })));
     const place = (file: string, line: number) => `${path.relative(root, file)}:${line}`;
@@ -116,7 +115,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       return { label: counted(allocs), description: name ? `called from ${name}` : 'Blood couldn\'t tell who called', file: to?.file ?? '', line: to?.line ?? 0 };
     });
     const go = await vscode.window.showQuickPick([
-      ...group(before ? `Since the code from ${ago(before.at)}` : '', [...functions, ...allocsChanged]),
+      ...group(before ? `Compared with ${ago(before.at)}` : '', [...functions, ...allocsChanged]),
       ...timeGroup('This package', byTime(true)),
       ...group('Allocations in this package', allocating),
       ...group('Allocations in libraries', libraries),
@@ -190,7 +189,7 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     const items = roots().flatMap((root) => history.profiles(root)).sort((a, b) => b.at - a.at).map((record) => {
       const before = history.before(record);
       return {
-        label: `$(flame) ${duration(record.wallMs * 1e6)}${before ? ` (${percentChange(before.wallMs, record.wallMs)})` : ''}`,
+        label: `$(flame) ${duration(record.wallMs * 1e6)}${totalChange(before, record)}`,
         description: `${[record.entry, ...record.args].join(' ')} · ${ago(record.at)}${record.by === 'agent' ? ' · by an agent' : ''}`,
         detail: record.heap && counted(record.heap), record, before,
       };
@@ -238,9 +237,10 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
     show(viewOf(record, history.before(record)));
     if (telling) return;
     telling = true;
-    const { before } = shown!;
+    const before = history.before(record);
+    const heap = heapChanged(before, record) ? `, ${allocsFromTo(before!.heap!, record.heap!)}` : '';
     const choice = await vscode.window.showInformationMessage(
-      `An agent profiled ${record.entry}: ${before ? `${duration(before.wallMs * 1e6)} → ` : ''}${duration(record.wallMs * 1e6)}${totalChange(shown!)}.`, 'Show Lines');
+      `An agent profiled ${record.entry}: ${before ? `${duration(before.wallMs * 1e6)} → ` : ''}${duration(record.wallMs * 1e6)}${totalChange(before, record)}${heap}.`, 'Show Lines');
     telling = false;
     if (choice && shown) await listLines(shown);
   };

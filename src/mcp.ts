@@ -6,7 +6,7 @@ import { locateBlood, parseBloodJson, spawnBlood } from './blood';
 import { History } from './history';
 import {
   BENCH_THRESHOLD, ProfileReport, BenchReport, ago, allocsFromTo, counted, duration, fromTo, ownSources, percentChange, profileCommand, profileVerdict,
-  readBench, readProfile, realPath, verdict, view, ProfileView, Verdict, LineView,
+  readBench, readProfile, realPath, verdict, view, heapChanged, ProfileRecord, ProfileView, Verdict, LineView,
 } from './measure';
 
 declare const VERSION: string;
@@ -48,7 +48,7 @@ const WORDS: Record<Verdict, string> = { faster: 'FASTER', slower: 'SLOWER', unc
 const list = (title: string, rows: string[], most = 15) =>
   rows.length ? `\n${title}:\n${rows.slice(0, most).map((r) => `  ${r}`).join('\n')}${rows.length > most ? `\n  and ${rows.length - most} more` : ''}\n` : '';
 
-export function describeProfile(v: ProfileView): string {
+export function describeProfile(v: ProfileView, same?: ProfileRecord): string {
   const { record, before } = v;
   const where = (file: string, line: number) => {
     const code = record.sources[file]?.split('\n')[line - 1]?.trim().slice(0, 100);
@@ -62,8 +62,10 @@ export function describeProfile(v: ProfileView): string {
   let out = `${[record.entry, ...record.args].join(' ')}: ${duration(record.wallMs * 1e6)}${record.heap ? `, ${counted(record.heap)}` : ''}\n`;
   if (before) {
     out += `Verdict: ${WORDS[profileVerdict(before, record)]}. ${duration(before.wallMs * 1e6)} → ${duration(record.wallMs * 1e6)} (${percentChange(before.wallMs, record.wallMs)}) since the profile from ${ago(before.at)}, before the last change to the code.\n`;
-    if (before.heap && record.heap) out += `Allocations: ${allocsFromTo(before.heap, record.heap)}.\n`;
+    if (heapChanged(before, record)) out += `In total: ${allocsFromTo(before.heap!, record.heap!)}.\n`;
     if (v.disturbed) out += 'The computer was busy during one of the two runs, so times by line are not compared. Profile again to retry.\n';
+  } else if (same) {
+    out += `Verdict: none, the code is the same as in the profile from ${ago(same.at)}, which took ${duration(same.wallMs * 1e6)}. Change it, then profile again to compare.\n`;
   } else out += 'Verdict: none, there is no profile of earlier code to compare with. This one is saved as the starting point.\n';
   out += list('Functions whose time clearly changed', v.functions.map(({ name, change }) => `${fromTo(change)}  ${name}`));
   out += list('Lines whose time clearly changed', rows((l) => !!l.time, (l) => Math.abs((l.time!.before ?? 0) - l.time!.after), (l) => fromTo(l.time!)));
@@ -71,6 +73,9 @@ export function describeProfile(v: ProfileView): string {
   out += list('Where the time goes, in this package', rows((l) => l.percent >= 1, (l) => l.percent, (l) => `${l.percent.toFixed(1)}%`));
   if (!record.hot.length) out += '\nThe program ended too quickly to see which lines take the time. Use arguments that keep it busy for about a second.\n';
   else if (libraryTime >= 1) out += `\nLibraries take ${libraryTime.toFixed(1)}% of the time.\n`;
+  // Blood can't place every sample, mostly in the system's allocator.
+  const placed = record.hot.reduce((sum, l) => sum + l.self_pct, 0);
+  if (record.hot.length && placed < 95) out += `For the other ${(100 - placed).toFixed(0)}%, Blood could not tell the line.\n`;
   out += list('What allocates, in this package', rows((l) => !!l.allocs?.count, (l) => l.allocs!.bytes, (l) => counted(l.allocs!)));
   out += list('What libraries allocate, by the function that calls them (Blood does not tell the line)',
     v.library.filter((l) => l.allocs.count || l.before).map((l) => `${l.before ? allocsFromTo(l.before, l.allocs) : counted(l.allocs)}  ${l.name || 'unknown caller'}`));
@@ -104,7 +109,7 @@ const CALLS: Record<string, (args: Record<string, unknown>, signal: AbortSignal)
     const about = { root, entry, args: given as string[], by: 'agent' as const, sources: ownSources(root) };
     const record = readProfile(await blood<ProfileReport>(profileCommand(entry, about.args), root, signal), about);
     history.add(record);
-    return describeProfile(view(record, history.before(record)));
+    return describeProfile(view(record, history.before(record)), history.same(record));
   },
   async run_benchmark({ package: from, name }, signal) {
     const root = packageOf(from), benchmark = nameOf(name, 'name');

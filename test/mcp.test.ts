@@ -66,8 +66,11 @@ test('profiles, and compares after a change', async () => {
   expect(second.text).toContain('1,000 → 0 allocations, 64.0 kB → 0 B  math.blood:3');
   expect(second.text).toMatch(/398 ms → 72\.8 ms {2}app\.width/);
 
+  expect(second.text).not.toContain('has not changed');
+  expect((await call('profile_program', { package: root, entry: 'app.main' })).text).toContain('The code has not changed since the profile from just now');
+
   const { text } = await call('measurement_history', { package: root });
-  expect(text.match(/by an agent/g)).toHaveLength(3);
+  expect(text.match(/by an agent/g)).toHaveLength(4);
 });
 
 test('says there is no clear change', async () => {

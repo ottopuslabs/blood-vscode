@@ -62,6 +62,7 @@ export function describeProfile(v: ProfileView, same?: ProfileRecord): string {
   let out = `${[record.entry, ...record.args].join(' ')}: ${duration(record.wallMs * 1e6)}${record.heap ? `, ${counted(record.heap)}` : ''}\n`;
   if (before) {
     out += `Verdict: ${WORDS[profileVerdict(before, record)]}. ${duration(before.wallMs * 1e6)} → ${duration(record.wallMs * 1e6)} (${percentChange(before.wallMs, record.wallMs)}) since the profile from ${ago(before.at)}, before the last change to the code.\n`;
+    if (same && same.at > before.at) out += `The code has not changed since the profile from ${ago(same.at)}, which took ${duration(same.wallMs * 1e6)}, so both are compared with the code before that.\n`;
     if (heapChanged(before, record)) out += `In total: ${allocsFromTo(before.heap!, record.heap!)}.\n`;
     if (v.disturbed) out += 'The computer was busy during one of the two runs, so times by line are not compared. Profile again to retry.\n';
   } else if (same) {

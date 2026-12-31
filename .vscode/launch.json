@@ -7,7 +7,7 @@
       "request": "launch",
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}",
-        "/Users/bugra/dev/pulse"
+        "${workspaceFolder}/../pulse"
       ],
       "outFiles": [
         "${workspaceFolder}/dist/**/*.js"

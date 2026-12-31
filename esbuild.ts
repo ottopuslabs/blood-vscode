@@ -1,9 +1,8 @@
-import { build, context } from 'esbuild';
+import { type BuildOptions, build, context } from 'esbuild';
 
 const watch = process.argv.includes('--watch');
 
-/** @type {import('esbuild').BuildOptions} */
-const options = {
+const options: BuildOptions = {
   entryPoints: ['src/extension.ts'],
   bundle: true,
   outfile: 'dist/extension.js',

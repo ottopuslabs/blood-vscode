@@ -2,7 +2,8 @@
 .vscode-test/**
 src/**
 scripts/**
-esbuild.mjs
+test/**
+esbuild.ts
 tsconfig.json
 package-lock.json
 bun.lock

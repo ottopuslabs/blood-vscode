@@ -1,121 +1,32 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
   LanguageClient,
   LanguageClientOptions,
   ServerOptions,
+  State,
   TransportKind,
 } from 'vscode-languageclient/node';
+import { LanguageIndex } from './languageIndex';
+import { registerLint } from './lint';
+import { registerPerformance } from './performance';
+import { registerProviders } from './providers';
+import { registerTasks } from './tasks';
+import { registerTesting } from './testing';
+import { configuredBloodPath, findBlood } from './toolchain';
 
 const CLIENT_ID = 'blood';
 const CLIENT_NAME = 'Blood Language Server';
 const OUTPUT_CHANNEL_NAME = 'Blood Language Server';
 
+/** They define the same language and the same commands. */
+const OTHER_EXTENSIONS = ['anomalyco.blood', 'legacycodehq.blood'];
+
 let outputChannel: vscode.LogOutputChannel;
 let client: LanguageClient | undefined;
 let clientLifecycle: Promise<void> = Promise.resolve();
 let warnedMissingServer = false;
-
-interface LanguageServerSettings {
-  enabled: boolean;
-  path: string;
-}
-
-function readSettings(): LanguageServerSettings {
-  const config = vscode.workspace.getConfiguration('blood');
-  return {
-    enabled: config.get<boolean>('languageServer.enabled', true),
-    path: (config.get<string>('languageServer.path', '') ?? '').trim(),
-  };
-}
-
-function expandHome(p: string): string {
-  if (p === '~') {
-    return os.homedir();
-  }
-  if (p.startsWith('~/') || p.startsWith('~\\')) {
-    return path.join(os.homedir(), p.slice(2));
-  }
-  return p;
-}
-
-function isExecutableFile(p: string): boolean {
-  try {
-    if (!fs.statSync(p).isFile()) {
-      return false;
-    }
-    fs.accessSync(p, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function searchPathForBlood(): string | undefined {
-  const pathValue = process.env.PATH ?? '';
-  const extensions = process.platform === 'win32'
-    ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';')
-    : [''];
-
-  for (const dir of pathValue.split(path.delimiter)) {
-    if (!dir) {
-      continue;
-    }
-    for (const ext of extensions) {
-      const candidate = path.join(dir, `blood${ext}`);
-      if (isExecutableFile(candidate)) {
-        return candidate;
-      }
-    }
-  }
-  return undefined;
-}
-
-function findBloodExecutable(configuredPath: string): string | undefined {
-  if (configuredPath) {
-    const expanded = expandHome(configuredPath);
-    if (isExecutableFile(expanded)) {
-      return expanded;
-    }
-    // A bare command name is resolved through PATH when spawned.
-    if (!expanded.includes('/') && !expanded.includes('\\')) {
-      return expanded;
-    }
-    return undefined;
-  }
-
-  const envPath = process.env.BLOOD_PATH?.trim();
-  if (envPath) {
-    const expanded = expandHome(envPath);
-    if (isExecutableFile(expanded)) {
-      return expanded;
-    }
-  }
-
-  const fromPath = searchPathForBlood();
-  if (fromPath) {
-    return fromPath;
-  }
-
-  const home = os.homedir();
-  const candidates = [
-    path.join(home, '.blood', 'bin', 'blood'),
-    path.join(home, '.blood', 'default', 'blood'),
-    path.join(home, '.local', 'bin', 'blood'),
-    path.join(home, '.cargo', 'bin', 'blood'),
-    '/usr/local/bin/blood',
-    '/opt/homebrew/bin/blood',
-  ];
-
-  for (const candidate of candidates) {
-    if (isExecutableFile(candidate)) {
-      return candidate;
-    }
-  }
-  return undefined;
-}
 
 function pickWorkspaceFolder(): vscode.WorkspaceFolder | undefined {
   const folders = vscode.workspace.workspaceFolders;
@@ -143,17 +54,22 @@ async function stopClient(): Promise<void> {
   }
 }
 
-async function startClient(interactive: boolean): Promise<void> {
-  const settings = readSettings();
-  if (!settings.enabled) {
+/** Returns whether the server is running. */
+async function startClient(interactive: boolean): Promise<boolean> {
+  if (!vscode.workspace.getConfiguration('blood').get<boolean>('languageServer.enabled', true)) {
     outputChannel.info('Blood language server is disabled (blood.languageServer.enabled = false).');
-    return;
+    return false;
+  }
+  if (!vscode.workspace.isTrusted) {
+    outputChannel.info('Blood language server is off until you trust this workspace.');
+    return false;
   }
 
-  const executable = findBloodExecutable(settings.path);
+  const executable = findBlood();
   if (!executable) {
-    const message = settings.path
-      ? `Blood language server executable not found at "${settings.path}".`
+    const configured = configuredBloodPath();
+    const message = configured
+      ? `Blood language server executable not found at "${configured}".`
       : 'Blood language server executable not found. Install the Blood toolchain or set "blood.languageServer.path".';
     outputChannel.warn(message);
     if (interactive && !warnedMissingServer) {
@@ -164,7 +80,7 @@ async function startClient(interactive: boolean): Promise<void> {
         }
       });
     }
-    return;
+    return false;
   }
 
   const folder = pickWorkspaceFolder();
@@ -172,7 +88,8 @@ async function startClient(interactive: boolean): Promise<void> {
 
   const serverOptions: ServerOptions = {
     command: executable,
-    args: ['lsp', '--stdio'],
+    // The client adds `--stdio` itself.
+    args: ['lsp'],
     transport: TransportKind.stdio,
     options: { cwd },
   };
@@ -189,15 +106,14 @@ async function startClient(interactive: boolean): Promise<void> {
 
   const nextClient = new LanguageClient(CLIENT_ID, CLIENT_NAME, serverOptions, clientOptions);
   client = nextClient;
-  outputChannel.info(
-    `Starting Blood language server: ${executable} lsp --stdio${cwd ? ` (cwd: ${cwd})` : ''}`,
-  );
+  outputChannel.info(`Starting Blood language server: ${executable} lsp --stdio${cwd ? ` (cwd: ${cwd})` : ''}`);
 
   try {
     await nextClient.start();
     if (client === nextClient) {
       outputChannel.info('Blood language server started.');
     }
+    return true;
   } catch (error) {
     if (client === nextClient) {
       client = undefined;
@@ -211,19 +127,20 @@ async function startClient(interactive: boolean): Promise<void> {
         }
       });
     }
+    return false;
   }
 }
 
-function enqueueLifecycle(operation: () => Promise<void>): Promise<void> {
+function enqueueLifecycle<T>(operation: () => Promise<T>): Promise<T> {
   const next = clientLifecycle.then(operation, operation);
-  clientLifecycle = next.catch(() => undefined);
+  clientLifecycle = next.then(() => undefined, () => undefined);
   return next;
 }
 
-function restartClient(interactive: boolean): Promise<void> {
+function restartClient(interactive: boolean): Promise<boolean> {
   return enqueueLifecycle(async () => {
     await stopClient();
-    await startClient(interactive);
+    return startClient(interactive);
   });
 }
 
@@ -231,10 +148,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   outputChannel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
   context.subscriptions.push(outputChannel);
 
+  const other = OTHER_EXTENSIONS.find((id) => vscode.extensions.getExtension(id));
+  if (other) {
+    const message = `"${other}" also handles .blood files, so Blood Tools is off. Uninstall "${other}" and reload the window to use Blood Tools.`;
+    outputChannel.warn(message);
+    void vscode.window.showWarningMessage(message, 'Show It').then((choice) => {
+      if (choice) {
+        void vscode.commands.executeCommand('workbench.extensions.search', `@installed ${other}`);
+      }
+    });
+    return;
+  }
+
+  const index = new LanguageIndex(context.globalStorageUri, outputChannel);
   context.subscriptions.push(
+    index,
+    registerProviders(index, () => client?.state === State.Running),
+    registerLint(index),
+    registerTasks(index),
+    registerPerformance(context, index),
+    registerTesting(index),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => void restartClient(true)),
     vscode.commands.registerCommand('blood.restartLanguageServer', async () => {
-      await restartClient(true);
-      outputChannel.info('Blood language server restarted.');
+      warnedMissingServer = false;
+      if (await restartClient(true)) {
+        outputChannel.info('Blood language server restarted.');
+      }
     }),
     vscode.commands.registerCommand('blood.showLanguageServerLog', () => {
       outputChannel.show(true);
@@ -246,13 +185,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
   );
 
-  await enqueueLifecycle(async () => {
-    await startClient(true);
-  });
+  await enqueueLifecycle(() => startClient(true));
 }
 
 export async function deactivate(): Promise<void> {
-  await enqueueLifecycle(async () => {
-    await stopClient();
-  });
+  await enqueueLifecycle(stopClient);
 }

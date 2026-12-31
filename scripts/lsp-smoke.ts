@@ -1,14 +1,23 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Smoke-test `blood lsp --stdio` against a real Blood package.
-// Usage: node scripts/lsp-smoke.mjs [workspace-root] [relative-file]
+// Usage: bun scripts/lsp-smoke.ts [workspace-root] [relative-file]
 
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import type { DocumentSymbol, Hover, InitializeResult, Location, LocationLink, Position, WorkspaceSymbol } from 'vscode-languageclient';
 
-function isExecutable(p) {
+interface Message {
+  id?: number;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: unknown;
+}
+
+function isExecutable(p: string): boolean {
   try {
     return fs.statSync(p).isFile() && (fs.accessSync(p, fs.constants.X_OK), true);
   } catch {
@@ -16,7 +25,7 @@ function isExecutable(p) {
   }
 }
 
-function findBlood() {
+function findBlood(): string | undefined {
   const envPath = process.env.BLOOD_PATH?.trim();
   if (envPath && isExecutable(envPath)) {
     return envPath;
@@ -40,12 +49,12 @@ function findBlood() {
   return undefined;
 }
 
-function findFirstBloodFile(root) {
+function findFirstBloodFile(root: string): string | undefined {
   const queue = [root];
   const ignored = new Set(['.git', 'node_modules', '.blood', 'target', 'dist']);
   while (queue.length > 0) {
-    const dir = queue.shift();
-    let entries;
+    const dir = queue.shift()!;
+    let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
@@ -63,7 +72,7 @@ function findFirstBloodFile(root) {
   return undefined;
 }
 
-function positionOf(text, needle, occurrence = 0) {
+function positionOf(text: string, needle: string, occurrence = 0): Position {
   let from = 0;
   let index = -1;
   for (let i = 0; i <= occurrence; i++) {
@@ -76,7 +85,7 @@ function positionOf(text, needle, occurrence = 0) {
   return { line: lines.length - 1, character: lines[lines.length - 1].length };
 }
 
-function addOffset(pos, needle, delta) {
+function addOffset(pos: Position, delta: number): Position {
   return { line: pos.line, character: pos.character + delta };
 }
 
@@ -102,20 +111,20 @@ const rootUri = pathToFileURL(root).href;
 const fileUri = pathToFileURL(absFile).href;
 
 const proc = spawn(blood, ['lsp', '--stdio'], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
-let buffer = Buffer.alloc(0);
+let buffer: Buffer = Buffer.alloc(0);
 let nextId = 1;
-const pending = new Map();
-const diagnostics = [];
+const pending = new Map<number, (message: Message) => void>();
+const diagnostics: unknown[] = [];
 
-function send(message) {
+function send(message: object): void {
   const body = Buffer.from(JSON.stringify(message), 'utf8');
   proc.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
   proc.stdin.write(body);
 }
 
-function request(method, params) {
+function request<T>(method: string, params: unknown): Promise<T> {
   const id = nextId++;
-  return new Promise((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`Timeout waiting for ${method}`));
@@ -123,13 +132,13 @@ function request(method, params) {
     pending.set(id, (message) => {
       clearTimeout(timer);
       if (message.error) reject(new Error(`${method} failed: ${JSON.stringify(message.error)}`));
-      else resolve(message.result);
+      else resolve(message.result as T);
     });
     send({ jsonrpc: '2.0', id, method, params });
   });
 }
 
-function notify(method, params) {
+function notify(method: string, params: unknown): void {
   send({ jsonrpc: '2.0', method, params });
 }
 
@@ -146,15 +155,15 @@ proc.stdout.on('data', (chunk) => {
     if (buffer.length < bodyStart + length) return;
     const body = buffer.subarray(bodyStart, bodyStart + length).toString('utf8');
     buffer = buffer.subarray(bodyStart + length);
-    let message;
+    let message: Message;
     try {
       message = JSON.parse(body);
     } catch {
       continue;
     }
-    if (message.id !== undefined && pending.has(message.id)) {
-      const callback = pending.get(message.id);
-      pending.delete(message.id);
+    const callback = message.id === undefined ? undefined : pending.get(message.id);
+    if (callback) {
+      pending.delete(message.id!);
       callback(message);
     } else if (message.method === 'textDocument/publishDiagnostics') {
       diagnostics.push(message.params);
@@ -173,7 +182,7 @@ proc.on('exit', (code, signal) => {
   pending.clear();
 });
 
-function assert(condition, message) {
+function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
@@ -182,7 +191,7 @@ try {
   console.log(`Workspace: ${root}`);
   console.log(`Document: ${relFile}`);
 
-  const init = await request('initialize', {
+  const init = await request<InitializeResult>('initialize', {
     processId: process.pid,
     rootUri,
     capabilities: {
@@ -205,36 +214,40 @@ try {
     textDocument: { uri: fileUri, languageId: 'blood', version: 1, text },
   });
 
-  const symbols = await request('textDocument/documentSymbol', {
+  const symbols = await request<DocumentSymbol[] | null>('textDocument/documentSymbol', {
     textDocument: { uri: fileUri },
   });
   assert(Array.isArray(symbols) && symbols.length > 0, 'documentSymbol returned no symbols');
   console.log(`Document symbols: ${symbols.length}`);
 
-  const structPos = positionOf(text, 'pub struct TextLayer');
-  const hoverPos = addOffset(structPos, 'pub struct TextLayer', 'pub struct '.length + 1);
-  const hover = await request('textDocument/hover', {
+  const struct = /^pub struct (\w+)/m.exec(text);
+  assert(struct, 'this file has no `pub struct` to look up; pass another one');
+  const name = struct[1];
+  const structPos = positionOf(text, struct[0]);
+  const hoverPos = addOffset(structPos, 'pub struct '.length + 1);
+  const hover = await request<Hover | null>('textDocument/hover', {
     textDocument: { uri: fileUri },
     position: hoverPos,
   });
-  assert(hover && (hover.contents?.value || typeof hover.contents === 'string' || Array.isArray(hover.contents)),
+  assert(hover && (typeof hover.contents === 'string' || Array.isArray(hover.contents) || hover.contents?.value),
     `hover returned nothing at ${hoverPos.line + 1}:${hoverPos.character + 1}`);
   console.log('Hover: ok');
 
-  const usageNeedle = '-> TextLayer';
+  const usageNeedle = `-> ${name}`;
   const usageBase = positionOf(text, usageNeedle);
-  const usagePos = addOffset(usageBase, usageNeedle, '-> '.length + 1);
-  const definition = await request('textDocument/definition', {
+  const usagePos = addOffset(usageBase, '-> '.length + 1);
+  const definition = await request<Location | (Location | LocationLink)[] | null>('textDocument/definition', {
     textDocument: { uri: fileUri },
     position: usagePos,
   });
   const locations = Array.isArray(definition) ? definition : definition ? [definition] : [];
   assert(locations.length > 0, `definition returned nothing at ${usagePos.line + 1}:${usagePos.character + 1}`);
-  const targetUri = locations[0].uri ?? locations[0].targetUri;
+  const [found] = locations;
+  const [targetUri, targetRange] = 'uri' in found ? [found.uri, found.range] : [found.targetUri, found.targetRange];
   assert(targetUri === fileUri, `definition pointed to unexpected URI: ${targetUri}`);
-  console.log(`Definition: ok (line ${(locations[0].range?.start?.line ?? locations[0].targetRange?.start?.line ?? -1) + 1})`);
+  console.log(`Definition: ok (line ${targetRange.start.line + 1})`);
 
-  const workspaceSymbols = await request('workspace/symbol', { query: 'TextLayer' });
+  const workspaceSymbols = await request<WorkspaceSymbol[] | null>('workspace/symbol', { query: name });
   assert(Array.isArray(workspaceSymbols), 'workspace/symbol did not return an array');
   console.log(`Workspace symbols: ${workspaceSymbols.length}`);
 
@@ -243,7 +256,7 @@ try {
 
   await request('shutdown', null);
   notify('exit', null);
-  await new Promise((resolve) => {
+  await new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
       proc.kill();
       resolve();

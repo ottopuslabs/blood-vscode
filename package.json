@@ -3,7 +3,7 @@
   "displayName": "Blood Tools",
   "description": "Blood language support: completion, rename, references, tests, debugging, and a profiler that shows where the time goes, line by line.",
   "version": "0.3.0",
-  "publisher": "bgraokmush",
+  "publisher": "ottopuslabs",
   "license": "MIT",
   "icon": "icons/icon.png",
   "repository": {

@@ -25,7 +25,7 @@ async function until<T>(what: string, check: () => T | Promise<T>): Promise<NonN
 
 const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
   async 'activates and starts one language server with one --stdio'() {
-    await until('activation', () => vscode.extensions.getExtension('bgraokmush.blood-tools')?.isActive);
+    await until('activation', () => vscode.extensions.getExtension('ottopuslabs.blood-tools')?.isActive);
     const lsp = await until('the server', () => calls().filter((c) => c.args[0] === 'lsp')[0]);
     assert.deepEqual(lsp.args, ['lsp', '--stdio']);
   },

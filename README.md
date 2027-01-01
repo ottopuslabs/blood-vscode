@@ -2,21 +2,34 @@
 
 <h1 align="center">Blood Lens</h1>
 
-<p align="center"><b>See where your <a href="https://github.com/anomalyco/blood">Blood</a> code spends its time and memory, line by line.</b><br>With completion, rename, references, tests and debugging.</p>
+<p align="center"><b>See where your <a href="https://github.com/anomalyco/blood">Blood</a> code spends its time and memory, line by line.</b><br>Your coding agent can measure too. With completion, rename, tests and debugging.</p>
 
-![Clicking Profile above main colors each line by its share of the time. After an edit, profiling again shows that the program got 14% faster, and on which lines](docs/images/profile.gif)
+![Clicking Profile above main shows on each line its share of the time and what it allocates. After an edit, profiling again shows that the program got 14% faster and uses 75 MB instead of 252 MB, and on which lines](docs/images/profile.gif)
 
 ## Why Blood Lens
 
-- **The profile is in your code.** Click **Profile** above `main`. Each line gets its measured share of the time, and the slowest are one click away.
-- **See if your change helped.** Edit the code and profile again. The total shows how much faster or slower it got. Functions and lines that clearly changed show their time before and after, such as `458 ms → 358 ms`, and new lines show what they cost.
-- **Memory too.** Each line that allocates shows how often and how much in one run, and what changed since your last edit.
-- **It remembers.** Profiles and benchmark results are kept when you close VS Code. Compare today's program with last week's.
-- **Your coding agent can measure.** It profiles before and after its change, gets a verdict that takes chance into account, and you see the result on your lines.
+- **The profile is in your code.** Click **Profile** above `main`. Each line gets its measured share of the time and what it allocates. The slowest lines are one click away.
+- **See if your change helped.** Edit the code and profile again. Lines and functions that clearly changed show their time and allocations before and after. A difference that chance could explain is called "about the same".
+- **Your coding agent measures instead of guessing.** Claude Code and other agents can profile before and after their change. They get a verdict, and you see the result on your lines.
+- **It remembers.** Profiles and benchmark results are kept when you close VS Code, so you can compare today's program with last week's.
 - **It works before you install anything else.** Completion for your own code, references, rename and call hierarchy are built in. The extension downloads nothing.
 - **Renames are careful.** When it isn't clear what a use refers to, the rename is tried on a temporary copy, and only goes ahead if that still compiles. We tested this by renaming all 2,464 names in a real package, one at a time. None of the renames it made broke the build. It declined 56 and said why.
 
-![After an edit, two lines of a function show in green that they got faster, one from 458 to 358 ms](docs/images/compare.png)
+### Your agent measures, you see it
+
+![A notification in VS Code: An agent profiled demo.main, 1.25 s to 720 ms, 92 to 29 allocations. The lines behind it show what changed](docs/images/agent.png)
+
+For this picture, Claude Code was only asked to make `demo.main` faster. It profiled, changed the code, and profiled again: 1.25 s became 720 ms.
+
+To set it up, run **Blood: Connect a Coding Agent**, then start a new session of your agent.
+
+### Memory, line by line
+
+![After an edit, line 17 went from 86 allocations and 252 MB to none, and line 16 from none to 4 allocations and 75 MB](docs/images/memory.png)
+
+Here the list gets its space up front. The allocation moved up a line, and the program now uses 75 MB instead of 252 MB.
+
+### Benchmarks above the function
 
 ![The result above a benchmark: 476 ns per iteration, 1.3% less than the last run, 0 allocations](docs/images/benchmark.png)
 

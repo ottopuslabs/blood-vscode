@@ -129,7 +129,9 @@ export function registerPerformance(context: vscode.ExtensionContext, index: Lan
       void vscode.window.showInformationMessage(`${go.description} is part of the standard library, so there is no file to open here.`);
       return;
     }
-    await vscode.window.showTextDocument(vscode.Uri.file(go.file), { selection: new vscode.Range(go.line - 1, 0, go.line - 1, 0) });
+    // A file opened through a link is already open under another path.
+    const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && realPath(d.uri.fsPath) === go.file);
+    await vscode.window.showTextDocument(open?.uri ?? vscode.Uri.file(go.file), { selection: new vscode.Range(go.line - 1, 0, go.line - 1, 0) });
   };
 
   const declaration = (name: string, root: string) => {

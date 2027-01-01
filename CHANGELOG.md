@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Lines show what they allocate, and how that changed since your last edit.
+- Profiles and benchmark results are kept when VS Code closes. **Blood: Profile History** compares the latest profile with an earlier one.
+- **Blood: Connect a Coding Agent** lets agents profile and benchmark. Their results show up on your lines.
+- Undoing an edit brings the profile back.
+
 ## 0.4.0
 
 - Profiling again after an edit shows which lines and functions got faster or slower, and by how much.

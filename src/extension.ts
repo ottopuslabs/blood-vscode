@@ -8,6 +8,8 @@ import {
   State,
   TransportKind,
 } from 'vscode-languageclient/node';
+import { registerAgents } from './agents';
+import { History } from './history';
 import { LanguageIndex } from './languageIndex';
 import { registerLint } from './lint';
 import { registerPerformance } from './performance';
@@ -160,12 +162,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   const index = new LanguageIndex(context.globalStorageUri, outputChannel);
+  const history = new History(path.join(context.globalStorageUri.fsPath, 'history'));
   context.subscriptions.push(
     index,
     registerProviders(index, () => client?.state === State.Running),
     registerLint(index),
     registerTasks(index),
-    registerPerformance(context, index),
+    registerPerformance(context, index, history),
+    registerAgents(context, history),
     registerTesting(index),
     vscode.workspace.onDidGrantWorkspaceTrust(() => void restartClient(true)),
     vscode.commands.registerCommand('blood.restartLanguageServer', async () => {

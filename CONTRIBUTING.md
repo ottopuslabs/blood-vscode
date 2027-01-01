@@ -7,7 +7,7 @@ You need [Bun](https://bun.sh) and VS Code. Everything is TypeScript.
 ```sh
 bun install
 bun run typecheck
-bun run test            # the lexer, parser, completion and rename
+bun run test            # everything that doesn't need VS Code, and the agent server
 bun run test:editor     # the extension in a real VS Code, with a stand-in for `blood`
 bun run package         # build the .vsix
 ```
@@ -24,5 +24,6 @@ To run the extension from source, open this folder in VS Code and press F5.
 | --- | --- |
 | `src/lang` | Lexer, parser, scopes and the workspace index. It doesn't use the VS Code API |
 | `src` | Everything that talks to VS Code or runs `blood` |
+| `src/mcp.ts` | The server for coding agents. It runs outside VS Code, and so do the files it imports |
 | `test` | Tests |
 | `docs/demo` | The package in the README's pictures |

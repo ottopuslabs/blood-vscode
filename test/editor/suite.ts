@@ -1,5 +1,6 @@
 // Runs inside VS Code's extension host, with the extension loaded for real.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -121,6 +122,29 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     undo.delete(main.uri, new vscode.Range(1, 0, 2, 0));
     await vscode.workspace.applyEdit(undo);
     await main.save();
+  },
+  async 'keeps the profiles, and picks up one that an agent made'() {
+    // Pick the older profile: the latest one is compared with it.
+    let done = false;
+    void command('blood.profileHistory').then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 1000));
+    await command('workbench.action.quickOpenSelectNext');
+    await until('a line from the history', async () => { await command('workbench.action.acceptSelectedQuickOpenItem'); return done; });
+    assert.equal(path.basename(vscode.window.activeTextEditor!.document.uri.fsPath), 'main.blood');
+
+    const folder = path.join(process.env.BLOOD_TEST_DATA!, 'User', 'globalStorage', 'ottopuslabs.blood-lens', 'history');
+    const files = () => fs.readdirSync(folder).filter((f) => f.endsWith('.json.gz'));
+    assert.equal(files().filter((f) => f.includes('-you-')).length, 3, 'two profiles and a benchmark');
+    const server = spawn(process.execPath, [path.join(vscode.extensions.getExtension('ottopuslabs.blood-lens')!.extensionPath, 'dist', 'mcp.js'), '--history', folder], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    let said = '';
+    server.stdout.on('data', (d) => { said += d; });
+    server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_benchmark', arguments: { package: root, name: 'app.bench_sum' } } })}\n`);
+    await until('the agent\'s answer', () => said.includes('\n'));
+    server.kill();
+    assert.match(said, /NO CLEAR CHANGE/, said);
+    const math = await vscode.workspace.openTextDocument(path.join(root, 'math.blood'));
+    await until('the comparison above the benchmark', async () =>
+      (await command<vscode.CodeLens[]>('vscode.executeCodeLensProvider', math.uri, 50)).some((l) => l.command?.title.includes('+0.0% from the last run')));
   },
   async 'runs tests and reports the failure'() {
     await command('testing.refreshTests');

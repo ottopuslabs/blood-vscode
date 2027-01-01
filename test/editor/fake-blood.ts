@@ -10,7 +10,7 @@ interface Message {
 }
 
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.FAKE_BLOOD_LOG!, JSON.stringify({ args, cwd: process.cwd() }) + '\n');
+if (process.env.FAKE_BLOOD_LOG) fs.appendFileSync(process.env.FAKE_BLOOD_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\n');
 const print = (value: unknown, code = 0) => {
   process.stdout.write(JSON.stringify(value) + '\n');
   process.exitCode = code;
@@ -57,17 +57,26 @@ switch (args[0]) {
   case 'bench':
     print({ ok: true, benchmarks: [{ name: args.at(-1), stats: { median_ns_per_iter: 1.6356902, p95_ns_per_iter: 1.69, allocs_per_iter: 0 } }] });
     break;
-  case 'profile':
+  case 'profile': {
+    const has = (mark: string) => lineOf('main.blood', mark) > 0;
+    const faster = has('// faster');
     print({
-      ok: true, summary: { wall_ms: 1024.3 }, note: null, failure: null,
-      samples: { total_samples: 772, hot_lines: [
+      ok: true, summary: { wall_ms: faster ? 562 : 1024.3, mad_pct: 0.3, heap_allocs: faster ? 5 : 1005, heap_bytes: faster ? 160 : 64160 }, note: null, failure: null,
+      samples: { total_samples: faster ? 386 : 772, hot_lines: [
         { fn_name: 'std.compress.deflate.plan_run_long', file: 'std/compress/deflate/encode/dp.blood', line: 323, samples: 81, self_pct: 10.49 },
-        { fn_name: 'app.width', file: 'math.blood', line: lineOf('math.blood', 'p.clone()'), samples: 300, self_pct: 38.9 },
+        { fn_name: 'app.width', file: path.join(fs.realpathSync(process.cwd()), 'math.blood'), line: lineOf('math.blood', 'p.clone()'), samples: faster ? 50 : 300, self_pct: 38.9 },
         // Slower once the test has edited the file.
-        ...[lineOf('main.blood', '// edited') ? 200 : 10].map((samples) => ({ fn_name: 'app.main', file: 'main.blood', line: lineOf('main.blood', 'p.shift'), samples, self_pct: samples / 7.72 })),
+        ...[has('// edited') ? 200 : 10].map((samples) => ({ fn_name: 'app.main', file: 'main.blood', line: lineOf('main.blood', 'p.shift'), samples, self_pct: samples / 7.72 })),
+      ] },
+      alloc: { runtime_sites: [
+        // Blood lists a line once for each size of element.
+        ...faster ? [] : [600, 400].map((count) => ({ fn_name: 'app:app.width', loc: `math.blood:${lineOf('math.blood', 'p.clone()')}`, elem_size: 8, count, bytes: count * 64, caller: 'app_app.width', first_non_std: 'app_app.width' })),
+        { fn_name: 'std.push_u64_large', loc: 'std/text/fmt.blood:156', elem_size: 1, count: 3, bytes: 96, caller: 'std.text.push_u64', first_non_std: 'app_app.main' },
+        { fn_name: 'std.map_init', loc: 'std/map.blood:161', elem_size: 4, count: 2, bytes: 64, caller: null, first_non_std: null },
       ] },
     });
     break;
+  }
   case 'show':
     print({ target: 'app.Point', binding: 'app.Point', count: 1, items: [{ name: 'app.Json_for_Point', source: 'namespace app;\n\nimpl std.Json for Point {}' }] });
     break;

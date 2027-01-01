@@ -10,6 +10,8 @@ const options: BuildOptions = {
   external: ['vscode'],
   format: 'cjs',
   platform: 'node',
+  // Its CommonJS build can't be bundled.
+  alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
   target: 'node20',
   sourcemap: watch ? 'inline' : false,
   define: { VERSION: JSON.stringify(JSON.parse(fs.readFileSync('package.json', 'utf8')).version) },

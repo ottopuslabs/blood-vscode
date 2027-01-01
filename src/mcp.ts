@@ -162,6 +162,12 @@ async function answer({ id, method, params }: Message): Promise<object> {
       if (!Object.hasOwn(CALLS, params?.name)) throw new RpcError(-32602, `There is no tool called ${params?.name}.`);
       const abort = new AbortController();
       running.set(id!, abort);
+      // Some clients, OpenCode 1 among them, give up after a minute without news.
+      const progressToken = params._meta?.progressToken;
+      let progress = 0;
+      const report = () => send({ method: 'notifications/progress', params: { progressToken, progress: progress++, message: 'Measuring' } });
+      const timer = progressToken === undefined ? undefined : setInterval(report, 15_000);
+      if (timer) report();
       const result = turn.then(() => CALLS[params.name](params.arguments ?? {}, abort.signal));
       turn = result.catch(() => undefined);
       try {
@@ -169,6 +175,7 @@ async function answer({ id, method, params }: Message): Promise<object> {
       } catch (error) {
         return { ...about, isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };
       } finally {
+        clearInterval(timer);
         running.delete(id!);
       }
     }

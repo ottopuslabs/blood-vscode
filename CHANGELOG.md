@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- **Blood: Connect a Coding Agent** sets up OpenCode too.
+- Measurements that take more than a minute no longer time out in agents that wait for news.
+
 ## 0.5.0
 
 - Lines show what they allocate, and how that changed since your last edit.

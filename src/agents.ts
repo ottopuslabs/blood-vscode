@@ -2,9 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { History } from './history';
+import { type Server, connectOpenCode } from './opencode';
 import { configuredBloodPath, findBlood, reportError } from './toolchain';
-
-interface Server { command: string; args: string[]; env: Record<string, string> }
 
 /** Text that arrives before the shell's prompt shows up twice. Not every shell says when it's ready. */
 function ready(terminal: vscode.Terminal): Promise<void> {
@@ -45,11 +44,20 @@ export function registerAgents(context: vscode.ExtensionContext, history: Histor
   const connect = async () => {
     const pick = await vscode.window.showQuickPick([
       { label: 'Claude Code', description: 'adds Blood Lens to your Claude Code settings', id: 'claude' },
+      { label: 'OpenCode', description: 'adds Blood Lens to your OpenCode settings', id: 'opencode' },
       { label: 'Another agent', description: 'copies the settings most agents accept', id: 'json' },
     ], { title: 'Let a coding agent profile and benchmark your Blood code' });
     if (!pick) return;
     install();
     const { command, args, env } = server(copy);
+    if (pick.id === 'opencode') {
+      const file = connectOpenCode({ command, args, env });
+      const open = 'Open Settings';
+      void vscode.window.showInformationMessage('Added Blood Lens to OpenCode. Restart OpenCode if it\'s open.', open).then((choice) => {
+        if (choice) void vscode.window.showTextDocument(vscode.Uri.file(file));
+      });
+      return;
+    }
     if (pick.id === 'claude') {
       const quote = (s: string) => `'${s.replace(/'/g, process.platform === 'win32' ? '\'\'' : '\'\\\'\'')}'`;
       const terminal = vscode.window.createTerminal('Connect Claude Code');

@@ -9,6 +9,7 @@ import * as readline from 'node:readline';
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'blood-lens-')));
 const root = path.join(temp, 'app'), repo = path.resolve(import.meta.dir, '..');
 const waiting = new Map<number, (message: any) => void>();
+const notifications: any[] = [];
 let server: ChildProcess, id = 0;
 
 const ask = (method: string, params: object = {}): Promise<any> => new Promise((resolve) => {
@@ -31,7 +32,8 @@ beforeAll(() => {
   server = spawn('node', [path.join(repo, 'dist/mcp.js'), '--history', path.join(temp, 'history')], { env: { ...process.env, BLOOD_PATH: blood }, stdio: ['pipe', 'pipe', 'inherit'] });
   readline.createInterface({ input: server.stdout! }).on('line', (l) => {
     const m = JSON.parse(l);
-    waiting.get(m.id)?.(m);
+    if (m.method) notifications.push(m);
+    else waiting.get(m.id)?.(m);
   });
 });
 afterAll(() => {
@@ -76,6 +78,14 @@ test('profiles, and compares after a change', async () => {
 test('says there is no clear change', async () => {
   await call('run_benchmark', { package: root, name: 'app.bench_sum' });
   expect((await call('run_benchmark', { package: root, name: 'app.bench_sum' })).text).toContain('NO CLEAR CHANGE');
+});
+
+test('tells a client that wants to know that it is still measuring', async () => {
+  const params = { name: 'run_benchmark', arguments: { package: root, name: 'app.bench_sum' } };
+  await ask('tools/call', params);
+  expect(notifications).toEqual([]);
+  await ask('tools/call', { ...params, _meta: { progressToken: 'p' } });
+  expect(notifications).toEqual([{ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: 'p', progress: 0, message: 'Measuring' } }]);
 });
 
 test('refuses what it can not run', async () => {

@@ -5,7 +5,7 @@ import * as readline from 'node:readline';
 import { locateBlood, parseBloodJson, spawnBlood } from './blood';
 import { History } from './history';
 import {
-  BENCH_THRESHOLD, ProfileReport, BenchReport, ago, allocsFromTo, counted, duration, fromTo, ownSources, percentChange, profileCommand, profileVerdict,
+  BENCH_THRESHOLD, ProfileReport, BenchReport, ago, allocsFromTo, counted, duration, fromTo, ownSources, percentChange, profileCommand, profileVerdict, tooUneven,
   readBench, readProfile, realPath, verdict, view, heapChanged, ProfileRecord, ProfileView, Verdict, LineView,
 } from './measure';
 
@@ -46,6 +46,7 @@ const at = process.argv.indexOf('--history');
 const history = new History(at > 0 && process.argv[at + 1] ? process.argv[at + 1] : path.join(__dirname, 'history'));
 
 const WORDS: Record<Verdict, string> = { faster: 'FASTER', slower: 'SLOWER', unclear: 'NO CLEAR CHANGE. The difference is small enough to be chance' };
+const UNEVEN = 'NO CLEAR CHANGE. The runs varied too much to tell, usually because the computer is busy. Measure again when it is idle';
 const list = (title: string, rows: string[], most = 15) =>
   rows.length ? `\n${title}:\n${rows.slice(0, most).map((r) => `  ${r}`).join('\n')}${rows.length > most ? `\n  and ${rows.length - most} more` : ''}\n` : '';
 
@@ -62,7 +63,7 @@ export function describeProfile(v: ProfileView, same?: ProfileRecord): string {
 
   let out = `${[record.entry, ...record.args].join(' ')}: ${duration(record.wallMs * 1e6)}${record.heap ? `, ${counted(record.heap)}` : ''}\n`;
   if (before) {
-    out += `Verdict: ${WORDS[profileVerdict(before, record)]}. ${duration(before.wallMs * 1e6)} → ${duration(record.wallMs * 1e6)} (${percentChange(before.wallMs, record.wallMs)}) since the profile from ${ago(before.at)}, before the last change to the code.\n`;
+    out += `Verdict: ${tooUneven(before, record) ? UNEVEN : WORDS[profileVerdict(before, record)]}. ${duration(before.wallMs * 1e6)} → ${duration(record.wallMs * 1e6)} (${percentChange(before.wallMs, record.wallMs)}) since the profile from ${ago(before.at)}, before the last change to the code.\n`;
     if (same && same.at > before.at) out += `The code has not changed since the profile from ${ago(same.at)}, which took ${duration(same.wallMs * 1e6)}, so both are compared with the code before that.\n`;
     if (heapChanged(before, record)) out += `In total: ${allocsFromTo(before.heap!, record.heap!)}.\n`;
     if (v.disturbed) out += 'The computer was busy during one of the two runs, so times by line are not compared. Profile again to retry.\n';
@@ -162,6 +163,12 @@ async function answer({ id, method, params }: Message): Promise<object> {
       if (!Object.hasOwn(CALLS, params?.name)) throw new RpcError(-32602, `There is no tool called ${params?.name}.`);
       const abort = new AbortController();
       running.set(id!, abort);
+      // Some clients, OpenCode 1 among them, give up after a minute without news.
+      const progressToken = params._meta?.progressToken;
+      let progress = 0;
+      const report = () => send({ method: 'notifications/progress', params: { progressToken, progress: progress++, message: 'Measuring' } });
+      const timer = progressToken === undefined ? undefined : setInterval(report, 15_000);
+      if (timer) report();
       const result = turn.then(() => CALLS[params.name](params.arguments ?? {}, abort.signal));
       turn = result.catch(() => undefined);
       try {
@@ -169,6 +176,7 @@ async function answer({ id, method, params }: Message): Promise<object> {
       } catch (error) {
         return { ...about, isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };
       } finally {
+        clearInterval(timer);
         running.delete(id!);
       }
     }

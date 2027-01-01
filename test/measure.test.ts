@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { History } from '../src/history';
-import { BenchRecord, ProfileRecord, ProfileReport, ago, ownSources, profileVerdict, readProfile, totalChange, view } from '../src/measure';
+import { BenchRecord, ProfileRecord, ProfileReport, ago, ownSources, profileVerdict, readProfile, tooUneven, totalChange, view } from '../src/measure';
 
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'blood-lens-')));
 afterAll(() => fs.rmSync(temp, { recursive: true }));
@@ -52,6 +52,14 @@ test('calls a change clear only when it is larger than the noise', () => {
   expect(profileVerdict(at(1000), at(1100))).toBe('slower');
   expect(totalChange(at(1220), at(1170))).toBe(' (about the same)');
   expect(totalChange(at(1420), at(1230))).toBe(' (-13%)');
+});
+
+test('does not call a large difference small when the runs varied too much', () => {
+  const at = (wall_ms: number, mad_pct = 0.3) => record(report([['a.blood:2', 1, 8]], { summary: { wall_ms, mad_pct } }));
+  expect(tooUneven(at(3160, 20), at(959, 20))).toBe(true);
+  expect(tooUneven(at(1000, 20), at(1040, 20))).toBe(false);
+  expect(tooUneven(at(1420), at(1230))).toBe(false);
+  expect(totalChange(at(3160, 20), at(959, 20))).toBe(' (too uneven to compare)');
 });
 
 test('finds the sources of the package, without dependencies', () => {

@@ -10,7 +10,7 @@
 
 - **The profile is in your code.** Click **Profile** above `main`. Each line gets its measured share of the time and what it allocates. The slowest lines are one click away.
 - **See if your change helped.** Edit the code and profile again. Lines and functions that clearly changed show their time and allocations before and after. A difference that chance could explain is called "about the same".
-- **Your coding agent measures instead of guessing.** Claude Code and other agents can profile before and after their change. They get a verdict, and you see the result on your lines.
+- **Your coding agent measures instead of guessing.** Claude Code, OpenCode and other agents can profile before and after their change. They get a verdict, and you see the result on your lines.
 - **It remembers.** Profiles and benchmark results are kept when you close VS Code, so you can compare today's program with last week's.
 - **It works before you install anything else.** Completion for your own code, references, rename and call hierarchy are built in. The extension downloads nothing.
 - **Renames are careful.** When it isn't clear what a use refers to, the rename is tried on a temporary copy, and only goes ahead if that still compiles. We tested this by renaming all 2,464 names in a real package, one at a time. None of the renames it made broke the build. It declined 56 and said why.
@@ -61,7 +61,7 @@ It needs VS Code 1.91 or newer. Blood Lens is an independent project, not an off
 - **Run benchmark** above a `bench_*` function shows the time per iteration, the allocations, and the change from your last run. Click the result for the earlier ones.
 
 **Let an agent measure**
-- **Blood: Connect a Coding Agent** gives Claude Code, or any agent that supports MCP, three tools: profile a program, run a benchmark, and list earlier measurements. In VS Code 1.101 or newer, the agents inside VS Code get them without this step.
+- **Blood: Connect a Coding Agent** gives Claude Code, OpenCode, or any agent that supports MCP, three tools: profile a program, run a benchmark, and list earlier measurements. In VS Code 1.101 or newer, the agents inside VS Code get them without this step.
 - Ask for something like "make `app.main` faster, and measure it". Both your profiles and the agent's go into the same history, so either can be the starting point.
 
 **Test and debug**

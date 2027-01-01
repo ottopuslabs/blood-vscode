@@ -146,6 +146,16 @@ const tests: Record<string, (doc: vscode.TextDocument) => Promise<void>> = {
     await until('the comparison above the benchmark', async () =>
       (await command<vscode.CodeLens[]>('vscode.executeCodeLensProvider', math.uri, 50)).some((l) => l.command?.title.includes('+0.0% from the last run')));
   },
+  async 'adds the agent server to OpenCode'() {
+    void command('blood.connectAgent');
+    await new Promise((r) => setTimeout(r, 1000));
+    await command('workbench.action.quickOpenSelectNext');
+    const file = path.join(process.env.OPENCODE_CONFIG_DIR!, 'opencode.json');
+    await until('the OpenCode settings', async () => { await command('workbench.action.acceptSelectedQuickOpenItem'); return fs.existsSync(file); });
+    const entry = JSON.parse(fs.readFileSync(file, 'utf8')).mcp['blood-lens'];
+    assert.equal(entry.environment.ELECTRON_RUN_AS_NODE, '1');
+    assert.ok(fs.existsSync(entry.command[1]), entry.command[1]);
+  },
   async 'runs tests and reports the failure'() {
     await command('testing.refreshTests');
     await command('testing.runAll');

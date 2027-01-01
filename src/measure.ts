@@ -167,6 +167,10 @@ export const BENCH_THRESHOLD = 10;
 export function profileVerdict(before: ProfileRecord, after: ProfileRecord): Verdict {
   return verdict(before.wallMs, after.wallMs, Math.max(5, 3 * Math.hypot(before.spread, after.spread)));
 }
+/** A difference that would be clear if the runs had been steady. */
+export function tooUneven(before: ProfileRecord, after: ProfileRecord): boolean {
+  return profileVerdict(before, after) === 'unclear' && verdict(before.wallMs, after.wallMs, 10) !== 'unclear';
+}
 
 export interface LineView {
   percent: number;
@@ -292,6 +296,7 @@ export function shortAllocs({ allocs, allocsBefore }: { allocs?: Allocs; allocsB
 /** Such as `(-14%)`, and never a number that chance could explain. */
 export function totalChange(before: ProfileRecord | undefined, after: ProfileRecord): string {
   if (!before?.wallMs || !after.wallMs) return '';
+  if (tooUneven(before, after)) return ' (too uneven to compare)';
   return profileVerdict(before, after) === 'unclear' ? ' (about the same)' : ` (${percentChange(before.wallMs, after.wallMs)})`;
 }
 export function heapChanged(before: ProfileRecord | undefined, after: ProfileRecord): boolean {

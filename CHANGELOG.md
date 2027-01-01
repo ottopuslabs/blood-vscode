@@ -4,6 +4,7 @@
 
 - **Blood: Connect a Coding Agent** sets up OpenCode too.
 - Measurements that take more than a minute no longer time out in agents that wait for news.
+- On a busy computer, a large difference is called too uneven to compare, not small.
 
 ## 0.5.0
 
